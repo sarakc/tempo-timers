@@ -6,7 +6,7 @@ WHAT'S IN THIS FOLDER
   manifest.webmanifest   Lets phones install it like an app
   sw.js                  Makes it work offline once installed
   icons/                 App icons
-  fonts/                 Space Grotesk font (SIL Open Font License, see fonts/OFL-SpaceGrotesk.txt)
+  fonts/                 Jost font (SIL Open Font License, see fonts/OFL-Jost.txt)
 
 TRY IT ON A COMPUTER
   Double-click index.html. It opens in your browser and works right away.
