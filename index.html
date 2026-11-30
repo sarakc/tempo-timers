@@ -1202,6 +1202,7 @@ async function init() {
   SDB.all().then(list => { S.sounds = (list || []).sort((a, b) => (a.added || 0) - (b.added || 0)).map(x => ({ id: x.id, name: x.name })); softRender(); }).catch(() => {});
   initAlarm();
   render();
+  openStart(); window.addEventListener("hashchange", openStart);
 }
 let softT = null;
 function softRender() { if (S.drag?.active) { S.renderPending = true; return; } clearTimeout(softT); softT = setTimeout(render, 40); }
@@ -2761,6 +2762,37 @@ function useOnToday(nd, msg, then) {
   nd.date = todayStr();
   const go = () => { setDraft(nd); goToday(); if (msg) toast(msg); if (then) then(); };
   draftHasData(S.draft) ? confirmSheet("Replace today's workout? The weights and reps you've entered today will be cleared.", "Replace", go, true) : go();
+}
+/* @testable */
+/* Start links: #start=workout, #start=focus or #start=meditate opens that timer ready to start (never running);
+   #start=workout&w=<id> opens that saved workout. { mode, w } (w null when none is named), or null for any other hash. */
+const START_MODES = ["workout", "focus", "meditate"];
+function parseStart(hash) {
+  const q = String(hash || "").replace(/^#/, "");
+  if (!q.startsWith("start=")) return null;
+  const p = Object.create(null);
+  for (const part of q.split("&")) {
+    const i = part.indexOf("="); if (i < 1) continue;
+    let k, v; try { k = decodeURIComponent(part.slice(0, i)); v = decodeURIComponent(part.slice(i + 1).replace(/\+/g, " ")); } catch { continue; }
+    if (!(k in p)) p[k] = v.trim();
+  }
+  if (!START_MODES.includes(p.start)) return null;
+  return { mode: p.start, w: p.start === "workout" && p.w ? p.w : null };
+}
+/* @end-testable */
+/* Read a start link, then drop it from the address so a reload opens the app as usual.
+   A timer on screen (running or waiting to be logged) or the bedside alarm is left as it is. */
+function openStart() {
+  if (!location.hash.startsWith("#start=")) return;
+  const s = parseStart(location.hash);
+  try { history.replaceState(history.state, "", location.pathname + location.search); } catch {}
+  if (!s || T || $("#alarm").classList.contains("open")) return;
+  closeSheet();
+  if (S.tab === "edit") { saveEditNow(); S.edit = null; }
+  S.mode = s.mode; lsSet("tempo.mode", S.mode); if (S.mode !== "workout") stopRest();
+  goToday();
+  const tp = s.w && tplById(s.w); // an unknown id leaves the workout setup as it is
+  if (tp && !(S.draft.planId === tp.id && draftHasData(S.draft))) useOnToday(draftFrom(tp, tp.name, tp.id), `Loaded “${tp.name}”`);
 }
 function loadSource(v) {
   if (v === "blank") return useOnToday(blankDraft(S.draft.mode));

@@ -26,6 +26,12 @@ SOUNDS
   Choose from the built-in sounds or "Add a sound file" from your phone (MP3, WAV or M4A, up to 5 MB).
   Your sound files stay on the device and are included in backups.
 
+START LINKS
+  A link can open a timer ready to start (it never starts on its own):
+    https://sarakc.github.io/tempo/#start=workout     (or focus, or meditate)
+    https://sarakc.github.io/tempo/#start=workout&w=ID   (a saved workout)
+  A saved workout's ID is in its sync record (templates/ID). An unknown ID opens the workout setup.
+
 YOUR DATA AND SYNC
   Everything is saved on the device first, so the app works offline.
   Sync (Settings > Set up sync) keeps a private copy in a secret GitHub gist called
