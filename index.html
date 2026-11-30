@@ -132,6 +132,14 @@ body.dragging,body.dragging *{cursor:grabbing !important;user-select:none;-webki
 .exn .name.empty{color:var(--muted);text-decoration:underline;text-underline-offset:3px}
 .hint{font-size:13.5px;color:var(--muted);margin:0 0 6px 22px}
 .excue{font-size:14px;line-height:1.35;color:var(--muted);margin:0 0 6px 22px;overflow-wrap:anywhere}
+.exsum{font-size:14.5px;line-height:1.35;color:var(--muted);margin:0 0 6px 26px;font-variant-numeric:tabular-nums}
+.exsum.note{white-space:pre-wrap;overflow-wrap:anywhere}
+.exchev svg{transition:transform .15s}
+.exchev[aria-expanded="true"] svg{transform:rotate(90deg)}
+.exnwrap{margin:0 0 8px 0}
+.exnwrap .exnote{border-color:var(--line);background:var(--bg2);color:var(--ink)}
+.plannote{font-size:15px;line-height:1.4;color:var(--muted);margin:0 0 10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.hnote{font-size:14.5px;color:var(--muted);margin:-2px 0 4px;white-space:pre-wrap;overflow-wrap:anywhere}
 .te-cue{margin:14px 0 4px;text-align:left}
 .sets{display:grid;gap:5px;align-items:center;margin-left:22px}
 .sets .lab{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;font-weight:700}
@@ -314,9 +322,20 @@ table.pt td:first-child{white-space:nowrap;color:var(--muted)}
 .done-t{font-family:"Space Grotesk",system-ui,sans-serif;font-size:clamp(44px,13vw,64px);font-weight:700;font-variant-numeric:tabular-nums;line-height:1;margin:4px 0}
 .dlog{width:100%;max-width:520px;text-align:left;background:color-mix(in srgb,currentColor 8%,transparent);border-radius:16px;padding:4px 12px 10px;margin-top:8px}
 .dlh{font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.8;margin:10px 0 2px}
-.dlx{padding:8px 0;border-top:1px solid color-mix(in srgb,currentColor 14%,transparent)}
+.dlx{border-top:1px solid color-mix(in srgb,currentColor 14%,transparent)}
+.dlx.open{padding-bottom:10px}
 .dlh + .dlx{border-top:0}
-.dlx .n{font-weight:700;margin-bottom:2px}
+.exrow{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:8px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.exrow .n{flex:1;min-width:0;font-weight:700;overflow-wrap:anywhere}
+.exrow .try{font-weight:500;opacity:.8;margin-left:8px;font-size:15px}
+.exrow .sum{flex:none;max-width:55%;text-align:right;font-size:15px;opacity:.85;font-variant-numeric:tabular-nums}
+.exrow .chev{display:flex;flex:none;opacity:.7;transition:transform .15s}
+.exrow[aria-expanded="true"] .chev{transform:rotate(90deg)}
+.exnline{font-size:15px;opacity:.85;margin:-4px 0 8px;overflow-wrap:anywhere;white-space:pre-wrap}
+.exnote,.snote{display:block;width:100%;margin-top:8px;border:1px solid color-mix(in srgb,currentColor 22%,transparent);background:color-mix(in srgb,currentColor 6%,transparent);color:inherit;border-radius:9px;padding:8px 10px;font:inherit;font-size:16px;font-weight:400;resize:none}
+.exnote::placeholder,.snote::placeholder{color:inherit;opacity:.6}
+.dsnote{width:100%;max-width:520px;margin-top:10px;text-align:left}
+.addnote{color:inherit;font-size:16px;min-height:44px}
 .dlr{display:flex;gap:6px;align-items:center;margin-top:4px}
 .dlr span{width:34px;font-size:13.5px;font-weight:600;opacity:.85;flex:none}
 .dlr input{flex:1;min-width:0;border:0;border-radius:9px;padding:8px 4px;font-size:18px;font-weight:700;text-align:center;background:#fff;color:#141416;font-family:"Space Grotesk",system-ui,sans-serif}
@@ -627,9 +646,9 @@ const S = {
   tlSel: null, tlO: null, tlKey: "",
   db: null, dbState: "loading", tab: lsGet("wt.tab") || "today",
   library: null, settings: {}, templates: [], workouts: [], lastIdx: new Map(),
-  draft: null, edit: null, open: {}, progEx: "", muted: !!lsGet("wt.muted"), voice: lsGet("wt.voice") === true,
+  draft: null, edit: null, open: {}, openEx: new Set(), openNote: false, progEx: "", muted: !!lsGet("wt.muted"), voice: lsGet("wt.voice") === true,
   pickCat: "", pickQ: "", pickFlash: "", wq: "", wf: "", loaded: { lib: false, wk: false, tpl: false },
-  mode: lsGet("tempo.mode") || "workout", sounds: [], hf: "all", adv: false, lenCustom: false, showLog: false, cardLen: {}, fillCats: null, fillShape: "keep", prevTab: "today", te: null, drag: null, renderPending: false, wtTxt: null
+  mode: lsGet("tempo.mode") || "workout", sounds: [], hf: "all", adv: false, lenCustom: false, cardLen: {}, fillCats: null, fillShape: "keep", prevTab: "today", te: null, drag: null, renderPending: false, wtTxt: null
 };
 if (S.tab === "edit") S.tab = "plans";
 if (S.tab === "library") S.tab = "settings";
@@ -647,7 +666,7 @@ const emptySets = n => Array.from({ length: n }, () => ({ w: "", r: "" }));
 function mkBlock(names, rounds, tm) {
   const st = settings(); rounds = rounds || st.rounds;
   return { id: uid(), rounds, work: tm?.work ?? st.work, restEx: tm?.restEx ?? st.restEx, restRound: tm?.restRound ?? st.restRound,
-    exercises: names.map(n => { const x = normExercise(typeof n === "string" ? n : { ...n, id: null }); x.sets = emptySets(rounds); return x; }) };
+    exercises: names.map(n => { const x = freshExercise(typeof n === "string" ? n : { ...n, id: null }); x.sets = emptySets(rounds); return x; }) };
 }
 const lockOf = b => int(b?.lockTotal, 0) > 0 ? { lockTotal: int(b.lockTotal, 0) } : {};
 function timingFrom(src) {
@@ -681,12 +700,12 @@ function planFromObj(o, name, extra) {
   return Object.assign({ name: (name ?? o.name ?? "").trim() || "Untitled workout", folder: (o.folder || "").trim(), starred: !!o.starred, mode: o.mode,
     autoFit: !!o.autoFit, targetMin: num(o.targetMin) ?? DEF.targetMin, balance: o.balance || "even", ...(num(o.restScale) != null ? { restScale: num(o.restScale), balance: num(o.restScale) <= 0.8 ? "work" : num(o.restScale) >= 1.25 ? "rest" : "even" } : {}),
     restLocks: o.restLocks ? { ...o.restLocks } : {}, ...(o.warmup ? { warmup: { ...o.warmup } } : {}), ...(o.cooldown ? { cooldown: { ...o.cooldown } } : {}), restsOn: !!o.restsOn,
-    restBlock: int(o.restBlock, 0), ready: int(o.ready, 0), logReps: !!o.logReps,
+    restBlock: int(o.restBlock, 0), ready: int(o.ready, 0), logReps: !!o.logReps, ...(noteOf(o.note) ? { note: noteOf(o.note) } : {}),
     blocks: o.blocks.map(b => ({ rounds: b.rounds, work: int(b.work, 0), restEx: int(b.restEx, 0), restRound: int(b.restRound, 0), exercises: b.exercises.filter(e => e.name.trim()).map(planExercise), ...lockOf(b) })),
     updatedAt: Date.now() }, extra || {});
 }
 function objFromPlan(t) {
-  const o = draftFrom(t, t.name); o.name = t.name; o.folder = t.folder || ""; o.starred = !!t.starred; o.mode = t.mode || "reps";
+  const o = draftFrom(t, t.name); o.name = t.name; o.folder = t.folder || ""; o.starred = !!t.starred; o.mode = t.mode || "reps"; o.note = t.note || "";
   if (!o.blocks.length) o.blocks = [mkBlock(["", ""])];
   o.blocks.forEach(b => { if (!b.exercises.length) b.exercises = ["", ""].map(() => ({ ...normExercise(""), sets: emptySets(b.rounds) })); });
   applyFit(o);
@@ -841,6 +860,16 @@ function normExercise(e) {
   const w = parseInt(o.work, 10); if (isFinite(w) && w > 0) r.work = w;
   if (o.side === true) r.side = true;
   const c = typeof o.cue === "string" ? cueOf(o.cue) : ""; if (c) r.cue = c;
+  const n = noteOf(o.note); if (n) r.note = n;
+  return r;
+}
+/* An exercise's note is about one session: a day started from a saved workout or from history starts without it */
+function freshExercise(e) { const r = normExercise(e); delete r.note; return r; }
+/* A logged session's exercise: trimmed numbers, reps kept whichever style, the note if any */
+function sessionExercise(e, rounds) {
+  const p = planExercise(e), r = { name: p.name, ...(p.work ? { work: p.work } : {}), ...(p.side ? { side: true } : {}),
+    sets: (e.sets || []).slice(0, rounds).map(s => ({ w: String(s?.w ?? "").trim(), r: String(s?.r ?? "").trim() })) };
+  const n = noteOf(e.note); if (n) r.note = n;
   return r;
 }
 /* A saved workout's exercise as a name: old saves hold plain strings, newer ones { name, work?, side? } */
@@ -914,6 +943,7 @@ function csvSecs(v) {
 }
 /* A cue: trimmed, at most 300 characters. A declaration, so normExercise can use it while the page is still loading. */
 function cueOf(v) { return String(v ?? "").trim().slice(0, 300); }
+function noteOf(v) { return String(v ?? "").trim().slice(0, 500); }
 /* Interval-timer CSV → workouts that play exactly as written: one pinned exercise per row, no fitting, no added rests */
 function routinesFromCSV(text, fileName) {
   const rows = parseCSV(text), head = (rows[0] || []).map(h => h.trim().toLowerCase().replace(/\s+/g, " "));
@@ -947,7 +977,7 @@ function rebuildIndex() {
   for (const w of S.workouts) for (const b of (w.blocks || [])) for (const e of (b.exercises || [])) {
     const k = (e.name || "").trim().toLowerCase(); if (!k) continue;
     if (!m.has(k)) m.set(k, []);
-    m.get(k).push({ date: w.date, mode: w.mode, sets: e.sets || [], name: e.name, wid: w.id });
+    m.get(k).push({ date: w.date, mode: w.mode, sets: e.sets || [], name: e.name, wid: w.id, note: e.note || "" });
   }
   S.lastIdx = m;
 }
@@ -1433,33 +1463,33 @@ function segCard(o, which) {
 }
 function viewBuilder(o, opt) {
   const compose = !!(opt && opt.compose), plan = isPlan(o), st = settings(), unit = st.unit, timer = o.mode === "timer", fit = timer && o.autoFit;
-  const showGrid = !plan && (!timer || S.showLog || !!o.durationSec || draftHasData(o));
-  const showReps = !timer || o.logReps;
+  const showGrid = !plan;
   let h = "";
   if (plan) {
-    h += `<div class="editbar"><button class="btn sm" data-act="edit-done">← All workouts</button><span class="grow small muted" style="text-align:right">Changes save automatically</span></div>
+    h += `<div class="editbar"><button class="btn sm" data-act="edit-done">← All workouts</button></div>
     <div class="card"><div class="ttl">Edit saved workout</div>
       <div class="row2"><label class="fld grow"><span>Name</span><input class="in" data-bind="name" data-k="pname" value="${esc(o.name)}" placeholder="e.g. Glutes + Pull"></label>
         <button class="icon star ${o.starred ? "on" : ""}" style="margin-top:18px" data-act="star-edit" aria-label="Favorite">${o.starred ? "★" : "☆"}</button></div>
       <label class="fld"><span>Folder</span><input class="in" list="folders" data-bind="folder" data-k="pfolder" value="${esc(o.folder)}" placeholder="e.g. Gym, Home, Travel"></label>
+      ${S.openNote || (o.note || "").trim() ? `<label class="fld"><span>Note</span><textarea class="in" rows="2" data-bind="note" data-k="pnote">${esc(o.note || "")}</textarea></label>` : `<button class="link addnote" style="margin:-4px 0 8px" data-act="note-open">+ Add a note</button>`}
       <div class="small muted" style="font-weight:500;margin-bottom:4px">Opens in</div>
       <div class="seg"><button data-act="mode" data-m="reps" class="${!timer ? "on" : ""}">Reps mode</button><button data-act="mode" data-m="timer" class="${timer ? "on" : ""}">Timer mode</button></div>
     </div>`;
   } else {
     const base = o.planId ? tplById(o.planId) : null, q = quickList();
-    if (compose) h += `<div class="editbar"><button class="btn sm" data-act="tab" data-tab="today">← Done</button><span class="grow small muted" style="text-align:right">Changes save automatically</span></div>`;
+    if (compose) h += `<div class="editbar"><button class="btn sm" data-act="tab" data-tab="today">← Done</button></div>`;
     if (q.items.length && !compose) h += `<div class="quick"><span class="ql">${q.label}</span>${q.items.map(t => `<button data-act="quick" data-id="${esc(t.id)}" class="${o.planId === t.id ? "on" : ""}">${esc(t.name)}</button>`).join("")}</div>`;
     h += `<div class="card">${compose ? `<div class="ttl">Edit today's workout</div>` : ""}
       <div class="row2 namerow">
         <input class="in grow" data-bind="title" data-k="title" placeholder="Workout name" aria-label="Workout name" value="${esc(o.title)}">
         <input class="in datein" type="date" data-bind="date" data-k="date" value="${esc(draftDay(o))}" aria-label="Date">
       </div>
-      ${base ? `<div class="based">From <b style="color:var(--ink)">${esc(base.name)}</b><button class="link" data-act="edit-t" data-id="${esc(base.id)}">Edit saved workout</button></div>` : ""}
+      ${base ? `<div class="based">From <b style="color:var(--ink)">${esc(base.name)}</b><button class="link" data-act="edit-t" data-id="${esc(base.id)}">Edit saved workout</button></div>${planNote(base)}` : ""}
       <select class="in" data-change="src" aria-label="Start from">${srcOptions()}</select>
     </div>`;
   }
   if (timer) {
-    h += `<div class="card"><div class="ttl">${plan ? "How long?" : "Timing"}</div>${plan ? lenChips(o) : `<div class="small muted" style="margin:-4px 0 8px">Length: <b style="color:var(--ink)">${o.autoFit ? esc(num(o.targetMin)) + " min" : "set by hand"}</b> — change it on the Today screen.</div>`}
+    h += `<div class="card"><div class="ttl">${plan ? "How long?" : "Timing"}</div>${plan ? lenChips(o) : `<div class="small muted" style="margin:-4px 0 8px">Length: <b style="color:var(--ink)">${o.autoFit ? esc(num(o.targetMin)) + " min" : "set by hand"}</b></div>`}
       <div class="fitsum" id="fit-sum">${fitSummary(o)}</div>
       <div class="tl" id="tl">${timeline(o)}</div><div id="tl-strip">${tlStrip(o)}</div>
       <div class="legend"><span style="--c:var(--t-work)">Work</span><span style="--c:var(--strip-rest)">Transition / rest</span><span style="--c:var(--track)">Get ready</span></div>
@@ -1477,13 +1507,13 @@ function viewBuilder(o, opt) {
           <label>Rest between supersets (sec)<input class="in" inputmode="numeric" data-bind="restBlock" data-k="restBlock" value="${esc(o.restBlock)}" ${fit ? "disabled" : ""}></label>
           <label>Get-ready countdown (sec)<input class="in" inputmode="numeric" data-bind="ready" data-k="ready" value="${esc(o.ready)}"></label>
         </div>
-        <label class="tog"><input type="checkbox" data-bind="logReps" ${o.logReps ? "checked" : ""}> Also log reps <span class="small muted" style="font-weight:400">(optional)</span></label>
+        <label class="tog"><input type="checkbox" data-bind="logReps" ${o.logReps ? "checked" : ""}> Ask for reps during rests</label>
       </div>`;
     }
     if (!plan && o.durationSec) h += `<div class="small muted" style="margin-top:8px">Timed: ${fmt(o.durationSec)}</div>`;
     h += `</div>`;
   }
-  h += `<div class="fillrow"><button class="btn sm" data-act="fill" style="display:flex;align-items:center;gap:6px">${IC.shuffle}Fill for me</button><span class="small muted">Random picks from your library</span></div>`;
+  h += `<div class="fillrow"><button class="btn sm" data-act="fill" style="display:flex;align-items:center;gap:6px">${IC.shuffle}Fill for me</button></div>`;
   if (timer) h += segCard(o, "warmup");
   o.blocks.forEach((b, bi) => {
     const R = b.rounds, L = LET(bi);
@@ -1502,12 +1532,14 @@ function viewBuilder(o, opt) {
       </div>`;
     }
     b.exercises.forEach((ex, ei) => {
-      const last = showGrid && ex.name ? lastFor(ex.name) : null;
+      const last = showGrid && ex.name ? lastFor(ex.name) : null, open = showGrid && !!ex.name.trim() && S.openEx.has(ex.id);
       h += `<div class="ex"><div class="exn"><span class="grip" data-drag="ex" data-b="${bi}" data-e="${ei}" aria-hidden="true">⋮⋮</span><span class="order">${L}${ei + 1}</span>
         <button class="name ${ex.name ? "" : "empty"}" data-act="pick" data-b="${bi}" data-e="${ei}">${ex.name ? esc(ex.name) : "+ Choose exercise"}</button>
         ${ex.side ? `<span class="sidetag">each side</span>` : ""}${timer && ex.name.trim() ? exChip(o, bi, ei) : ""}
+        ${showGrid && ex.name.trim() ? `<button class="icon exchev" data-act="ex-open" data-id="${esc(ex.id)}" aria-expanded="${open}" aria-label="${esc(ex.name)} details">${IC.chev}</button>` : ""}
         <button class="icon" data-act="rm-ex" data-b="${bi}" data-e="${ei}" aria-label="Remove exercise">✕</button></div>${ex.cue ? `<div class="excue">${esc(ex.cue)}</div>` : ""}`;
-      if (showGrid) {
+      if (showGrid && !open) { const sum = fmtSets(ex.sets.slice(0, R), o.mode, unit); if (sum) h += `<div class="exsum">${esc(sum)}</div>`; if (ex.note && ex.note.trim()) h += `<div class="exsum note">${esc(ex.note)}</div>`; }
+      if (open) {
         if (last) h += `<div class="hint">Last time (${esc(fmtDate(last.date))}): ${esc(fmtSets(last.sets, last.mode, unit)) || "nothing logged"}${esc(tryFor(ex.name))}</div>`;
         h += `<div class="sets" style="grid-template-columns:38px repeat(${R},minmax(0,1fr))"><div></div>`;
         for (let s = 0; s < R; s++) h += `<div class="sh">${timer ? "Rd" : "Set"} ${s + 1}</div>`;
@@ -1516,14 +1548,12 @@ function viewBuilder(o, opt) {
           const ph = last ? (last.sets[s]?.w || last.sets[last.sets.length - 1]?.w || "") : "";
           h += `<input class="in" inputmode="decimal" data-set="${bi},${ei},${s},w" data-k="w${bi}-${ei}-${s}" value="${esc(ex.sets[s].w)}" placeholder="${esc(ph)}" aria-label="${esc(ex.name)} set ${s + 1} weight">`;
         }
-        if (showReps) {
-          h += `<div class="lab">reps</div>`;
-          for (let s = 0; s < R; s++) {
-            const ph = last ? (last.sets[s]?.r || last.sets[last.sets.length - 1]?.r || "") : "";
-            h += `<input class="in" inputmode="numeric" data-set="${bi},${ei},${s},r" data-k="r${bi}-${ei}-${s}" value="${esc(ex.sets[s].r)}" placeholder="${esc(ph)}" aria-label="${esc(ex.name)} set ${s + 1} reps">`;
-          }
+        h += `<div class="lab">reps</div>`;
+        for (let s = 0; s < R; s++) {
+          const ph = last ? (last.sets[s]?.r || last.sets[last.sets.length - 1]?.r || "") : "";
+          h += `<input class="in" inputmode="numeric" data-set="${bi},${ei},${s},r" data-k="r${bi}-${ei}-${s}" value="${esc(ex.sets[s].r)}" placeholder="${esc(ph)}" aria-label="${esc(ex.name)} set ${s + 1} reps">`;
         }
-        h += `</div>`;
+        h += `</div><div class="exnwrap">${exNote(ex, bi, ei, last)}</div>`;
       }
       h += `</div>`;
     });
@@ -1536,8 +1566,7 @@ function viewBuilder(o, opt) {
       <div class="acts" style="margin-top:8px"><button class="btn" data-act="dup-t" data-id="${esc(S.edit.id)}">Duplicate</button><button class="btn danger" data-act="del-t" data-id="${esc(S.edit.id)}">Delete</button></div></div>`;
   } else {
     h += `<div class="card">
-      ${timer && !showGrid ? `<div class="small muted" style="margin-bottom:10px">You'll enter weights when the timer finishes. <button class="link" data-act="show-log">Enter them now</button></div>` : ""}
-      <label class="fld"><span>Notes</span><textarea class="in" rows="2" data-bind="notes" data-k="notes" placeholder="How did it feel?">${esc(o.notes)}</textarea></label>
+      ${S.openNote || (o.notes || "").trim() ? `<label class="fld"><span>Notes</span><textarea class="in" rows="2" data-snote data-k="notes" placeholder="How did it feel?">${esc(o.notes)}</textarea></label>` : `<button class="link addnote" style="margin:0 0 6px" data-act="note-open">+ Add a note</button>`}
       <div class="acts"><button class="btn" data-act="save-tpl">Save as workout</button><button class="btn ghost" data-act="clear">Clear</button></div>
       <button class="btn primary big" data-act="finish">${IC.cs}Finish & log workout</button>
     </div>`;
@@ -1558,7 +1587,7 @@ function viewToday() {
     <div class="lenunit">${fit ? "minutes" : "minutes · times set by hand"}</div>
     <div class="pills" id="lenpills">${LENS.map(v => `<button data-act="len" data-v="${v}" class="${fit && tm === v ? "on" : ""}">${v}</button>`).join("")}</div>
     <div class="fitline" id="fit-sum">${nEx ? fitSummary(o) : ""}</div>
-    <div class="card excard"><div class="exhead"><span class="small muted grow" style="font-weight:500">${nEx ? `${nEx} exercise${nEx > 1 ? "s" : ""} · ${rs.length === 1 ? rs[0] + " round" + (rs[0] > 1 ? "s" : "") + " each" : "mixed rounds"}` : "No exercises yet"}</span>
+    <div class="card excard">${planNote(o.planId && tplById(o.planId))}<div class="exhead"><span class="small muted grow" style="font-weight:500">${nEx ? `${nEx} exercise${nEx > 1 ? "s" : ""} · ${rs.length === 1 ? rs[0] + " round" + (rs[0] > 1 ? "s" : "") + " each" : "mixed rounds"}` : "No exercises yet"}</span>
       ${nEx ? `<button class="tbtn" data-act="shuffle">${IC.shuffle}Shuffle</button><button class="tbtn" data-act="compose" style="text-decoration:underline;text-underline-offset:3px">Edit</button>`
             : `<button class="tbtn" data-act="fill">${IC.shuffle}Fill for me</button><button class="tbtn" data-act="compose" style="text-decoration:underline;text-underline-offset:3px">Choose</button>`}</div>`;
   named.forEach(x => { h += `<button class="exline" data-act="compose"><b>${LET(x.bi)}</b><span>${x.names.map(esc).join(" · ")}</span></button>`; });
@@ -1771,7 +1800,7 @@ function viewHistory() {
         if (w.mode === "timer" && w.warmup && segDur(w.warmup)) h += `<div class="hl"><span>${esc(w.warmup.name || "Warm-up")}</span><span>Warm-up · ${fmt(segDur(w.warmup))}</span></div>`;
         (w.blocks || []).forEach((b, bi) => {
           h += `<h4>${esc(b.label || "Superset " + LET(bi))} · ${esc(b.rounds)} rounds${w.mode === "timer" && b.work ? ` · ${esc(b.work)}s work` : ""}</h4>`;
-          (b.exercises || []).forEach(e => { h += `<div class="hl"><span>${esc(e.name)}</span><span>${esc(fmtSets(e.sets, w.mode, unit)) || "—"}</span></div>`; });
+          (b.exercises || []).forEach(e => { h += `<div class="hl"><span>${esc(e.name)}</span><span>${esc(fmtSets(e.sets, w.mode, unit)) || "—"}</span></div>${e.note ? `<div class="hnote">${esc(e.note)}</div>` : ""}`; });
         });
         if (w.mode === "timer" && w.cooldown && segDur(w.cooldown)) h += `<div class="hl"><span>${esc(w.cooldown.name || "Cool-down")}</span><span>Cool-down · ${fmt(segDur(w.cooldown))}</span></div>`;
       } else if (k === "focus") h += `<div class="hl"><span>Rounds</span><span>${esc(w.rounds || 0)} of ${esc(w.roundsPlanned || w.rounds || 0)} × ${esc(w.focusMin || 25)} min</span></div>`;
@@ -1925,7 +1954,7 @@ function pickName(n) {
   const o = cur(); let [b, x] = sheetCtx.pick;
   if (b >= o.blocks.length) { const lb = o.blocks[o.blocks.length - 1]; o.blocks.push(mkBlock([], lb?.rounds, lb)); b = o.blocks.length - 1; x = 0; }
   const B = o.blocks[b];
-  if (x >= B.exercises.length) { B.exercises.push({ ...normExercise(n), sets: emptySets(B.rounds) }); x = B.exercises.length - 1; } else { if (B.exercises[x].name !== n) delete B.exercises[x].cue; B.exercises[x].name = n; } // a different exercise: its cue no longer applies
+  if (x >= B.exercises.length) { B.exercises.push({ ...normExercise(n), sets: emptySets(B.rounds) }); x = B.exercises.length - 1; } else { if (B.exercises[x].name !== n) { delete B.exercises[x].cue; delete B.exercises[x].note; } B.exercises[x].name = n; } // a different exercise: its cue no longer applies
   touch(o); render();
   if (sheetCtx.replace) { closeSheet(); return; }
   sheetCtx.pick = nextEmpty(o, b, x) || [b, B.exercises.length];
@@ -2074,7 +2103,7 @@ function doFill(kind) {
   const slots = []; o.blocks.forEach(b => b.exercises.forEach(e => { if (kind !== "empty" || !e.name.trim()) slots.push(e); }));
   const avoid = new Set(kind === "empty" ? o.blocks.flatMap(b => b.exercises.map(e => e.name.trim().toLowerCase()).filter(Boolean)) : []);
   const picks = pickRandom(pool, slots.length, avoid);
-  slots.forEach((e, i) => { if (picks[i] && picks[i] !== e.name) { e.name = picks[i]; e.sets = emptySets(e.sets.length || 1); delete e.work; delete e.side; delete e.cue; } });
+  slots.forEach((e, i) => { if (picks[i] && picks[i] !== e.name) { e.name = picks[i]; e.sets = emptySets(e.sets.length || 1); delete e.work; delete e.side; delete e.cue; delete e.note; } });
   touch(o); closeSheet(); render();
   snapUndo(picks.length < slots.length ? `Shuffled — only found ${picks.length}, the rest are still open` : "Shuffled", pre);
 }
@@ -2095,13 +2124,13 @@ function savePlan(update) {
   p.blocks = p.blocks.filter(b => b.exercises.length);
   if (!p.blocks.length) { toast("Choose some exercises first."); return; }
   let id;
-  if (update && src.planId && tplById(src.planId)) { const b = tplById(src.planId); id = b.id; Object.assign(p, { order: b.order ?? Date.now(), starred: !!b.starred, lastUsed: b.lastUsed || null }); }
+  if (update && src.planId && tplById(src.planId)) { const b = tplById(src.planId); id = b.id; Object.assign(p, { order: b.order ?? Date.now(), starred: !!b.starred, lastUsed: b.lastUsed || null, ...(b.note ? { note: b.note } : {}) }); }
   else { id = slug(name); p.order = Date.now(); p.lastUsed = null; }
   writeDoc("templates/" + id, p);
   if (src === S.draft) { S.draft.planId = id; if (!S.draft.title) S.draft.title = name; saveDraftSoon(); }
   closeSheet(); toast(update ? "Workout updated" : "Saved to Workouts"); render();
 }
-function openEditor(id) { const t = tplById(id); if (!t) return; S.edit = { id, obj: objFromPlan(t) }; S.tab = "edit"; window.scrollTo(0, 0); render(); }
+function openEditor(id) { const t = tplById(id); if (!t) return; S.openNote = false; S.edit = { id, obj: objFromPlan(t) }; S.tab = "edit"; window.scrollTo(0, 0); render(); }
 /* Each routine in a CSV becomes a saved workout in the folder being viewed. One opens in the editor; several stay on the list. */
 function importCSV(text, fileName) {
   const r = routinesFromCSV(text, fileName);
@@ -2506,23 +2535,40 @@ function logInputs(st, which) {
   if (which.includes("r")) h += `<label class="tw"><span>Reps</span><input inputmode="numeric" data-tset="${st.b},${st.e},${st.r},r" value="${esc(set.r)}" placeholder="${esc(lr)}"></label>`;
   return h;
 }
+/* An exercise as one line: its name, what's been entered, and a chevron that opens the rest (spec 2026-11-30-timers-slimming) */
+const exRow = (e, sum, extra) => { const open = S.openEx.has(e.id);
+  return `<button class="exrow" data-act="ex-open" data-id="${esc(e.id)}" aria-expanded="${open}"><span class="n">${esc(e.name)}${open && extra ? `<span class="try">${esc(extra)}</span>` : ""}</span>${sum ? `<span class="sum">${esc(sum)}</span>` : ""}<span class="chev" aria-hidden="true">${IC.chev}</span></button>`; };
+/* The finish screen's boxes have their own keys (k), so focus restore never finds Today's hidden copy */
+const viewRoot = () => (T && T.done && $("#timer")) || document;
+const exNote = (e, bi, ei, last, k) => `<textarea class="exnote" rows="1" data-exnote="${bi},${ei}" data-k="${k || "xn"}${bi}-${ei}" placeholder="${esc(last?.note || "Note")}" aria-label="${esc(e.name)} note">${esc(e.note || "")}</textarea>`;
+/* A saved workout's note, shown where that workout is loaded */
+const planNote = t => t && (t.note || "").trim() ? `<div class="plannote">${esc(t.note)}</div>` : "";
+const exNoteLine = e => e.note && e.note.trim() ? `<div class="exnline">${esc(e.note)}</div>` : "";
 function doneLog() {
-  const d = S.draft, unit = settings().unit, reps = !!d.logReps;
+  const d = S.draft, unit = settings().unit;
   let h = "";
   d.blocks.forEach((b, bi) => {
     const exs = b.exercises.map((e, ei) => ({ e, ei })).filter(x => x.e.name.trim()); if (!exs.length) return;
     h += `<div class="dlh">Superset ${LET(bi)} · ${b.rounds} round${b.rounds > 1 ? "s" : ""}</div>`;
     exs.forEach(({ e, ei }) => {
-      const last = lastFor(e.name);
-      const row = f => Array.from({ length: b.rounds }, (_, s) => {
-        const ph = last ? (last.sets[s]?.[f] || last.sets[last.sets.length - 1]?.[f] || "") : "";
-        return `<input inputmode="${f === "w" ? "decimal" : "numeric"}" data-tset="${bi},${ei},${s},${f}" value="${esc(e.sets[s]?.[f] ?? "")}" placeholder="${esc(ph)}" aria-label="${esc(e.name)} round ${s + 1} ${f === "w" ? "weight" : "reps"}">`;
-      }).join("");
-      h += `<div class="dlx"><div class="n">${esc(e.name)}${esc(tryFor(e.name))}</div><div class="dlr"><span>${esc(unit)}</span>${row("w")}</div>${reps ? `<div class="dlr"><span>reps</span>${row("r")}</div>` : ""}</div>`;
+      const last = lastFor(e.name), open = S.openEx.has(e.id);
+      h += `<div class="dlx${open ? " open" : ""}">${exRow(e, fmtSets(e.sets.slice(0, b.rounds), d.mode, unit), tryFor(e.name).replace(/^ · /, ""))}`;
+      if (open) {
+        const row = f => Array.from({ length: b.rounds }, (_, s) => {
+          const ph = last ? (last.sets[s]?.[f] || last.sets[last.sets.length - 1]?.[f] || "") : "";
+          return `<input inputmode="${f === "w" ? "decimal" : "numeric"}" data-tset="${bi},${ei},${s},${f}" data-k="t${f}${bi}-${ei}-${s}" value="${esc(e.sets[s]?.[f] ?? "")}" placeholder="${esc(ph)}" aria-label="${esc(e.name)} round ${s + 1} ${f === "w" ? "weight" : "reps"}">`;
+        }).join("");
+        h += `<div class="dlr"><span>${esc(unit)}</span>${row("w")}</div><div class="dlr"><span>reps</span>${row("r")}</div>${exNote(e, bi, ei, last, "dxn")}`;
+      } else h += exNoteLine(e);
+      h += `</div>`;
     });
   });
   return h ? `<div class="dlog">${h}</div>` : "";
 }
+/* The session's note: "+ Add a note" until it's opened or has text */
+const sessNote = (cls) => S.openNote || (S.draft.notes || "").trim()
+  ? `<textarea class="${cls}" rows="2" data-snote data-k="dsnote" placeholder="Note" aria-label="Note">${esc(S.draft.notes || "")}</textarea>`
+  : `<button class="link addnote" data-act="note-open">+ Add a note</button>`;
 function drawTimer(full) {
   const el = $("#timer"); if (!T) return;
   if (T.mode !== "workout") return drawOther(full);
@@ -2538,8 +2584,8 @@ function drawTimer(full) {
       top = true;
       const log = doneLog();
       body = `<div class="phase">${T.early ? "Ended early" : "Done"}</div><div class="done-t">${fmt(S.draft.durationSec)}</div>
-        <div class="tname">${T.early ? "Good effort." : "Nice work!"}</div><div class="tmeta">${log ? "Add the weights you used, then log it. Faded numbers are from last time." : "Log it to keep it in your history."}</div>
-        ${log}
+        <div class="tname">${T.early ? "Good effort." : "Nice work!"}</div>
+        ${log}<div class="dsnote">${sessNote("snote")}</div>
         <div class="tdone"><button class="btn big w" data-act="t-save">${IC.cs}Log workout</button><button class="btn big o" data-act="t-close">Review on the Today page</button></div>`;
     } else if (T.ask) {
       body = `<div class="phase">Paused</div>
@@ -2755,7 +2801,7 @@ function doUndo() {
   const o = normDraft(clone(u.obj)); if (u.plan) S.edit.obj = o; else S.draft = o;
   touch(o); render();
 }
-function setDraft(d) { dropUndo(); S.draft = normDraft(d); applyFit(S.draft); S.showLog = false; S.lenCustom = false; saveDraftSoon(); }
+function setDraft(d) { dropUndo(); S.draft = normDraft(d); applyFit(S.draft); S.openEx.clear(); S.openNote = false; S.lenCustom = false; saveDraftSoon(); }
 function goToday() { S.tab = "today"; lsSet("wt.tab", "today"); window.scrollTo(0, 0); render(); }
 function useOnToday(nd, msg, then) {
   nd.date = todayStr();
@@ -2805,9 +2851,9 @@ async function logSession(d) {
   return true;
 }
 async function finishWorkout() {
-  const d = S.draft, timer = d.mode === "timer", keepReps = !timer || d.logReps;
+  const d = S.draft, timer = d.mode === "timer";
   const blocks = d.blocks.map((b, bi) => ({ label: "Superset " + LET(bi), rounds: b.rounds, work: int(b.work, 0), restEx: int(b.restEx, 0), restRound: int(b.restRound, 0), ...lockOf(b),
-    exercises: b.exercises.filter(e => e.name.trim()).map(e => ({ name: e.name.trim(), ...(planExercise(e).work ? { work: planExercise(e).work } : {}), ...(e.side === true ? { side: true } : {}), sets: e.sets.slice(0, b.rounds).map(s => ({ w: String(s.w ?? "").trim(), r: keepReps ? String(s.r ?? "").trim() : "" })) })) }))
+    exercises: b.exercises.filter(e => e.name.trim()).map(e => sessionExercise(e, b.rounds)) }))
     .filter(b => b.exercises.length);
   if (!blocks.length) { toast("Add at least one exercise before logging."); return false; }
   if (!S.db) { toast("Saving isn't available in this view."); return false; }
@@ -2821,7 +2867,7 @@ async function finishWorkout() {
   catch (e) { handleErr(e); return false; }
   const base = d.planId && tplById(d.planId);
   if (base && (!base.lastUsed || base.lastUsed < doc.date)) writeDoc("templates/" + base.id, Object.assign(stripId(base), { lastUsed: doc.date }));
-  dropUndo(); S.draft = blankDraft(d.mode); S.showLog = false; lsSet("wt.draft", null); writeDoc("drafts/current", null); // clears an older version's copy
+  dropUndo(); S.draft = blankDraft(d.mode); S.openEx.clear(); S.openNote = false; lsSet("wt.draft", null); writeDoc("drafts/current", null); // clears an older version's copy
   S.tab = "history"; lsSet("wt.tab", "history"); stopRest(); window.scrollTo(0, 0); render(); toast("Workout logged 💪");
   return true;
 }
@@ -2915,14 +2961,13 @@ document.addEventListener("click", e => {
     case "fit-len": o.targetMin = t.dataset.v; S.lenCustom = !LENS.includes(+t.dataset.v); touch(o); render(); break;
     case "fit-rounds": { const R = +t.dataset.v; o.blocks.forEach(b => { b.rounds = Math.min(b.rounds, R); }); normDraft(o); touch(o); render(); toast(`Now ${R} round${R > 1 ? "s" : ""} per superset`); break; }
     case "adv": S.adv = !S.adv; render(); break;
-    case "show-log": S.showLog = true; render(); break;
     case "quick": loadSource("t:" + id); break;
     case "close-sheet": closeSheet(); break;
     case "sheet-ok": { const fn = sheetCtx?.ok; closeSheet(); fn && fn(); break; }
     case "save-tpl": openSavePlan(S.draft); break;
     case "plan-update": savePlan(true); break;
     case "plan-new": savePlan(false); break;
-    case "clear": confirmSheet("Clear today's logged numbers and notes?", "Clear", () => { snapUndo("Cleared"); S.draft.blocks.forEach(b => b.exercises.forEach(x => x.sets = emptySets(b.rounds))); S.draft.notes = ""; S.draft.startedAt = null; S.draft.durationSec = null; delete S.draft.doneOn; delete S.draft.resume; S.showLog = false; saveDraftSoon(); render(); }, true); break;
+    case "clear": confirmSheet("Clear today's logged numbers and notes?", "Clear", () => { snapUndo("Cleared"); S.draft.blocks.forEach(b => b.exercises.forEach(x => { x.sets = emptySets(b.rounds); delete x.note; })); S.draft.notes = ""; S.draft.startedAt = null; S.draft.durationSec = null; delete S.draft.doneOn; delete S.draft.resume; S.openEx.clear(); S.openNote = false; saveDraftSoon(); render(); }, true); break;
     case "finish": finishWorkout(); break;
     case "start": startTimer(false); break;
     case "restart": delete S.draft.resume; startTimer(true); break;
@@ -2939,6 +2984,9 @@ document.addEventListener("click", e => {
     case "t-end": if (T) finishTimer(true); break;
     case "t-leave": if (T) leaveTimer(); break;
     case "t-close": closeTimer(); break;
+    case "ex-open": { if (S.openEx.has(id)) S.openEx.delete(id); else S.openEx.add(id); if (T && T.done) drawTimer(true); else render();
+      const n = S.openEx.has(id) && viewRoot().querySelector(`[data-act="ex-open"][data-id="${CSS.escape(id)}"]`); if (n) n.focus(); break; }
+    case "note-open": { S.openNote = true; if (T && T.done) drawTimer(true); else render(); const n = viewRoot().querySelector("[data-snote],[data-k=pnote]"); if (n) n.focus(); break; }
     case "t-save": if (T && T.mode !== "workout") { const d = T.doneData; logSession(d).then(ok => { if (ok) closeTimer(); }); } else finishWorkout().then(ok => { if (ok) closeTimer(); }); break;
     case "rest-go": startRest(); break;
     case "rest-add": if (RP) RP.endAt += 15000; break;
@@ -3021,6 +3069,10 @@ document.addEventListener("input", e => {
   }
   if (t.dataset.stext) { S.settings = Object.assign({}, S.settings, { [t.dataset.stext]: t.value }); saveSettingsSoon(); return; }
   if ("ftask" in t.dataset) { if (T) T.task = t.value; S.settings = Object.assign({}, S.settings, { focusTask: t.value }); saveSettingsSoon(); return; }
+  if (t.dataset.exnote || "snote" in t.dataset) dropUndo();
+  if (t.dataset.exnote) { const [b, x] = t.dataset.exnote.split(","), ex = S.draft.blocks[+b]?.exercises[+x]; if (!ex) return;
+    ex.note = t.value.slice(0, 500); if (!ex.note.trim()) delete ex.note; growNote(t); saveDraftSoon(); return; }
+  if ("snote" in t.dataset) { S.draft.notes = t.value; growNote(t); saveDraftSoon(); return; }
   if ("dnote" in t.dataset) { if (T && T.doneData) T.doneData.notes = t.value; return; }
   if (t.id === "wq") { S.wq = t.value; render(); return; }
   if (t.dataset.bind) {
@@ -3071,6 +3123,7 @@ document.addEventListener("change", e => {
     const keep = document.activeElement; if (keep === t) t.value = fmt(blockTotal(b, o)); updTimerUI(true); return;
   }
 });
+const growNote = t => { t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; };
 function updTimerUI() {
   const o = cur(), a = $("#tot-all"); if (a) a.textContent = fmt(totalAll(o));
   const fs = $("#fit-sum"); if (fs) fs.innerHTML = fitSummary(o);
