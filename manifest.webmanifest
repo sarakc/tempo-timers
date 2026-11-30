@@ -1,7 +1,7 @@
 {
-  "name": "Tempo",
-  "short_name": "Tempo",
-  "id": "/tempo/",
+  "name": "Tempo Timers",
+  "short_name": "Timers",
+  "id": "/tempo-timers/",
   "description": "Workout, focus, meditation and alarm timers in one simple app.",
   "start_url": "./",
   "scope": "./",

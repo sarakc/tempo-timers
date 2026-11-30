@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Tempo</title>
+<title>Tempo Timers</title>
 <meta name="description" content="Workout, focus, meditation and alarm timers in one simple app.">
 <meta name="theme-color" content="#f5f5f3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#25292d" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Tempo">
+<meta name="apple-mobile-web-app-title" content="Timers">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
@@ -605,7 +605,9 @@ const SOUND_EVENTS = {
   meditate: [["sMedStart", "Starting bell"], ["sMedInterval", "Interval bell"], ["sMedEnd", "Ending bell"]],
   alarm: [["sAlarm", "Alarm"]]
 };
-const APP_NAME = "Tempo";
+const APP_NAME = "Tempo Timers";
+/* The "app" field of sync and backup files. Files from before the rename say "Tempo"; keep it. */
+const FILE_APP = "Tempo";
 const MODES = [{ id: "workout", label: "Workout" }, { id: "focus", label: "Focus" }, { id: "meditate", label: "Meditate" }, { id: "alarm", label: "Alarm" }];
 const MSTEPS = { focusMin: [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 75, 90], shortBreak: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15], longBreak: [5, 10, 15, 20, 25, 30], focusRounds: [1, 2, 3, 4, 5, 6, 7, 8], medMin: [1, 2, 3, 4, 5, 7, 10, 12, 15, 20, 25, 30, 40, 45, 60, 90] };
 const CYCLES = { medGuide: ["even", "box", "478", "none"], medBell: ["bowl", "chime", "none"], medInterval: [0, 1, 2, 5, 10], medSettle: [0, 10, 15, 30, 60], alarmSound: ["bowl", "beeps"], alarmSnooze: [5, 9, 10, 15], longEvery: [2, 3, 4, 5, 6] };
@@ -644,14 +646,12 @@ function moveBlock(o, from, to) {
 /* ---------- state ---------- */
 const S = {
   tlSel: null, tlO: null, tlKey: "",
-  db: null, dbState: "loading", tab: lsGet("wt.tab") || "today",
+  db: null, dbState: "loading", tab: "today", // always opens on Today; the screen you were on is not remembered
   library: null, settings: {}, templates: [], workouts: [], lastIdx: new Map(),
   draft: null, edit: null, open: {}, openEx: new Set(), openNote: false, progEx: "", muted: !!lsGet("wt.muted"), voice: lsGet("wt.voice") === true,
   pickCat: "", pickQ: "", pickFlash: "", wq: "", wf: "", loaded: { lib: false, wk: false, tpl: false },
   mode: lsGet("tempo.mode") || "workout", sounds: [], hf: "all", adv: false, lenCustom: false, cardLen: {}, fillCats: null, fillShape: "keep", prevTab: "today", te: null, drag: null, renderPending: false, wtTxt: null
 };
-if (S.tab === "edit") S.tab = "plans";
-if (S.tab === "library") S.tab = "settings";
 const settings = () => {
   const raw = S.settings || {}, s = Object.assign({}, DEF, raw);
   if (raw.sMedStart == null && raw.medBell) s.sMedStart = s.sMedInterval = s.sMedEnd = raw.medBell === "none" ? "silent" : raw.medBell;
@@ -1135,7 +1135,7 @@ const Sync = {
     if (!r.ok) { const e = new Error(r.status === 401 ? "GitHub didn't accept the token" : r.status === 404 ? "Not found" : "GitHub error " + r.status); e.code = r.status; throw e; }
     return r.status === 204 ? null : r.json();
   },
-  payload(docs) { return JSON.stringify({ app: APP_NAME, format: 1, updatedAt: new Date().toISOString(), docs }); },
+  payload(docs) { return JSON.stringify({ app: FILE_APP, format: 1, updatedAt: new Date().toISOString(), docs }); },
   async connect(token) {
     token = String(token || "").trim(); if (!token) throw new Error("Paste your token first");
     const user = await this.gh("/user", { token });
@@ -1145,7 +1145,7 @@ const Sync = {
       gist = list.find(g => g.files && g.files[GIST_FILE]) || null;
       if (list.length < 100) break;
     }
-    if (!gist) gist = await this.gh("/gists", { token, method: "POST", body: JSON.stringify({ description: "Tempo sync data (keep this private)", public: false, files: { [GIST_FILE]: { content: this.payload({}) } } }) });
+    if (!gist) gist = await this.gh("/gists", { token, method: "POST", body: JSON.stringify({ description: "Tempo Timers sync data (keep this private)", public: false, files: { [GIST_FILE]: { content: this.payload({}) } } }) });
     this.cfg = { token, gistId: gist.id, login: user.login, last: null }; this.save();
     await this.now();
     return !!gist;
@@ -1160,7 +1160,7 @@ const Sync = {
       let g;
       try { g = await this.gh("/gists/" + this.cfg.gistId); }
       catch (e) { if (e.code !== 404) throw e; // the gist was deleted: start a new one from this device
-        g = await this.gh("/gists", { method: "POST", body: JSON.stringify({ description: "Tempo sync data (keep this private)", public: false, files: { [GIST_FILE]: { content: this.payload({}) } } }) });
+        g = await this.gh("/gists", { method: "POST", body: JSON.stringify({ description: "Tempo Timers sync data (keep this private)", public: false, files: { [GIST_FILE]: { content: this.payload({}) } } }) });
         this.cfg.gistId = g.id; this.save(); }
       const f = g.files && g.files[GIST_FILE];
       let remote = {};
@@ -1843,7 +1843,7 @@ function viewSettings() {
       <p class="small muted">Connected to GitHub as <b style="color:var(--ink)">${esc(Sync.cfg.login || "you")}</b>. Your history, saved workouts, exercise library and settings stay the same on every device you connect. Custom sounds stay on each device.</p>
       <div class="acts"><button class="btn" data-act="sync-now">Sync now</button><button class="btn" data-act="sync-copy">Copy token</button><button class="btn ghost danger" data-act="sync-off">Turn off</button></div>`
     : `<div class="synchead"><span class="syncdot lg off">${IC.cloudOff}</span><div class="grow"><b>Sync is off</b><div class="small muted">Your data is only on this device</div></div></div>
-      <p class="small muted">Tempo can keep a private copy in your GitHub account. It backs up as you go and keeps your phone and laptop in step.</p>
+      <p class="small muted">Tempo Timers can keep a private copy in your GitHub account. It backs up as you go and keeps your phone and laptop in step.</p>
       <button class="btn primary big" data-act="sync-setup">Set up sync</button>`;
   return `<div class="tday">${pageHead("Settings")}</div>
   <div class="shh">Sync & backup</div>
@@ -1878,12 +1878,12 @@ function viewSettings() {
   <div class="shh">Exercise library</div>
   ${viewLibrary()}
   <div class="shh">Install</div>
-  <div class="card"><div class="small" style="line-height:1.6"><b>iPhone:</b> open Tempo in Safari, tap Share, then “Add to Home Screen”.<br><b>Android:</b> open it in Chrome, tap ⋮, then “Install app”.<br><b>Mac or PC:</b> in Chrome or Edge, click the install icon in the address bar.<br><span class="muted">Once installed it opens full screen and works offline.</span></div></div>`;
+  <div class="card"><div class="small" style="line-height:1.6"><b>iPhone:</b> open Tempo Timers in Safari, tap Share, then “Add to Home Screen”.<br><b>Android:</b> open it in Chrome, tap ⋮, then “Install app”.<br><b>Mac or PC:</b> in Chrome or Edge, click the install icon in the address bar.<br><span class="muted">Once installed it opens full screen and works offline.</span></div></div>`;
 }
 function openSyncSetup() {
   openSheet("Set up sync", `<ol class="steps">
-    <li><b>Create a GitHub token</b><div class="small muted">It lets Tempo read and write private gists (small files) in your account, and nothing else.</div>
-      <a class="btn" href="https://github.com/settings/tokens/new?scopes=gist&description=Tempo%20sync" target="_blank" rel="noopener">Open GitHub</a>
+    <li><b>Create a GitHub token</b><div class="small muted">It lets Tempo Timers read and write private gists (small files) in your account, and nothing else.</div>
+      <a class="btn" href="https://github.com/settings/tokens/new?scopes=gist&description=Tempo%20Timers%20sync" target="_blank" rel="noopener">Open GitHub</a>
       <div class="small muted">Set <b>Expiration</b> to “No expiration”, leave only <b>gist</b> ticked, then tap <b>Generate token</b> and copy it.</div></li>
     <li><b>Paste it here</b>
       <input class="in" id="sync-token" placeholder="ghp_…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
@@ -2276,9 +2276,9 @@ const firstNamed = blk => blk.exercises.findIndex(e => e.name.trim());
 
 let bgEl = null, bgUrl = null, bgActive = false;
 function bgTitle(st) {
-  if (T.mode !== "workout") return st.label || "Tempo";
+  if (T.mode !== "workout") return st.label || APP_NAME;
   if (st.k === "work") return stName(st) || "Work";
-  if (st.k === "seg") return st.name || "Tempo";
+  if (st.k === "seg") return st.name || APP_NAME;
   return phaseInfo(T.i).label;
 }
 function bgMeta() {
@@ -2699,7 +2699,7 @@ function nextAt(v) { const { h, m } = alarmParts(v); const d = new Date(); d.set
 function untilTxt(at) { const s = Math.max(0, Math.round((at - Date.now()) / 1000)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h} h ${m} min` : m ? `${m} min` : "under a minute"; }
 function initAlarm() {
   clearInterval(ALint); ALint = setInterval(alarmTick, 1000);
-  if (AL && AL.at < Date.now() - 30 * 60e3) { AL = null; lsSet("tempo.alarm", null); setTimeout(() => toast("An alarm went by while Tempo was closed."), 600); }
+  if (AL && AL.at < Date.now() - 30 * 60e3) { AL = null; lsSet("tempo.alarm", null); setTimeout(() => toast("An alarm went by while Tempo Timers was closed."), 600); }
   else if (AL) { openBedside(); if (AL.ringing) startRing(); }
 }
 function armAlarm() { ensureAudio(); warmSounds([settings().sAlarm]); AL = { at: nextAt(settings().alarmTime) }; lsSet("tempo.alarm", AL); wakeOn(); openBedside(); }
@@ -2802,7 +2802,7 @@ function doUndo() {
   touch(o); render();
 }
 function setDraft(d) { dropUndo(); S.draft = normDraft(d); applyFit(S.draft); S.openEx.clear(); S.openNote = false; S.lenCustom = false; saveDraftSoon(); }
-function goToday() { S.tab = "today"; lsSet("wt.tab", "today"); window.scrollTo(0, 0); render(); }
+function goToday() { S.tab = "today"; window.scrollTo(0, 0); render(); }
 function useOnToday(nd, msg, then) {
   nd.date = todayStr();
   const go = () => { setDraft(nd); goToday(); if (msg) toast(msg); if (then) then(); };
@@ -2847,7 +2847,7 @@ function loadSource(v) {
 async function logSession(d) {
   const doc = Object.assign({}, d, { notes: (d.notes || "").trim(), createdAt: Date.now() }); delete doc.early;
   try { await S.db.collection("workouts").add(doc); } catch (e) { handleErr(e); return false; }
-  S.tab = "history"; S.hf = "all"; lsSet("wt.tab", "history"); window.scrollTo(0, 0); toast(d.mode === "focus" ? "Focus logged" : "Session logged");
+  S.tab = "history"; S.hf = "all"; window.scrollTo(0, 0); toast(d.mode === "focus" ? "Focus logged" : "Session logged");
   return true;
 }
 async function finishWorkout() {
@@ -2868,7 +2868,7 @@ async function finishWorkout() {
   const base = d.planId && tplById(d.planId);
   if (base && (!base.lastUsed || base.lastUsed < doc.date)) writeDoc("templates/" + base.id, Object.assign(stripId(base), { lastUsed: doc.date }));
   dropUndo(); S.draft = blankDraft(d.mode); S.openEx.clear(); S.openNote = false; lsSet("wt.draft", null); writeDoc("drafts/current", null); // clears an older version's copy
-  S.tab = "history"; lsSet("wt.tab", "history"); stopRest(); window.scrollTo(0, 0); render(); toast("Workout logged 💪");
+  S.tab = "history"; stopRest(); window.scrollTo(0, 0); render(); toast("Workout logged 💪");
   return true;
 }
 function setLibrary(lib) { S.library = lib; writeDoc("library/main", lib); render(); }
@@ -2907,7 +2907,7 @@ document.addEventListener("click", e => {
     case "al-snooze": snooze(); break;
     case "al-up": wakeUp(); break;
     case "al-bright": $("#alarm").classList.add("bright"); clearTimeout(brightT); brightT = setTimeout(() => $("#alarm").classList.remove("bright"), 6000); break;
-    case "compose": S.tab = "compose"; lsSet("wt.tab", S.tab); window.scrollTo(0, 0); render(); break;
+    case "compose": S.tab = "compose"; window.scrollTo(0, 0); render(); break;
     case "shuffle": doFill("all"); break;
     case "blank": useOnToday(blankDraft(S.draft.mode), "Fresh start"); break;
     case "len-step": { const c0 = o.autoFit ? (num(o.targetMin) || DEF.targetMin) : Math.round(totalAll(o) / 60), d = +t.dataset.d, ST = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 75, 90, 120];
@@ -2915,7 +2915,7 @@ document.addEventListener("click", e => {
       o.autoFit = true; o.targetMin = String(v); S.lenCustom = !LENS.includes(v); touch(o); render(); break; }
     case "tab": closeSheet(); if (t.dataset.tab === "settings" && S.tab !== "settings") S.prevTab = S.tab === "edit" ? "plans" : S.tab;
       if (S.tab === "edit") { saveEditNow(); S.edit = null; }
-      S.tab = t.dataset.tab; lsSet("wt.tab", S.tab); window.scrollTo(0, 0); render(); break;
+      S.tab = t.dataset.tab; window.scrollTo(0, 0); render(); break;
     case "mode": o.mode = t.dataset.m; if (o.mode === "timer") stopRest(); touch(o); render(); break;
     case "rounds": { const b = o.blocks[bi]; b.rounds = Math.min(10, Math.max(1, b.rounds + +t.dataset.d)); normDraft(o); touch(o); render(); break; }
     case "rm-block": {
@@ -3032,7 +3032,7 @@ document.addEventListener("click", e => {
     case "sconf-yes": { const fn = sheetCtx.sconf; delete sheetCtx.sconf; fn && fn(); break; }
     case "snd-del": { const x = S.sounds.find(y => y.id === id); confirmSheetKeep(`Delete “${x ? x.name : "this sound"}”? Moments using it go back to their default sound.`, () => deleteSound(id)); break; }
     case "backup": soundsForBackup().then(sounds => {
-      const data = { app: APP_NAME, version: 2, exportedAt: new Date().toISOString(), db: S.db.exportAll(), draft: S.draft, mode: S.mode, sounds };
+      const data = { app: FILE_APP, version: 2, exportedAt: new Date().toISOString(), db: S.db.exportAll(), draft: S.draft, mode: S.mode, sounds };
       const blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }), a = document.createElement("a");
       a.href = URL.createObjectURL(blob); a.download = `tempo-backup-${todayStr()}.json`; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast("Backup downloaded"); }); break;
@@ -3103,8 +3103,8 @@ document.addEventListener("change", e => {
   if (t.id === "import-file" && t.files && t.files[0]) { const f = t.files[0]; t.value = ""; f.text().then(txt => importCSV(txt, f.name)); return; }
   if (t.id === "restore-file" && t.files && t.files[0]) {
     const f = t.files[0]; t.value = "";
-    f.text().then(txt => { let data; try { data = JSON.parse(txt); } catch { toast("That file isn't a Tempo backup."); return; }
-      if (!data || typeof data.db !== "object") { toast("That file isn't a Tempo backup."); return; }
+    f.text().then(txt => { let data; try { data = JSON.parse(txt); } catch { toast("That file isn't a Tempo Timers backup."); return; }
+      if (!data || typeof data.db !== "object") { toast("That file isn't a Tempo Timers backup."); return; }
       const n = Object.keys(data.db).filter(k => k.startsWith("workouts/")).length;
       confirmSheet(`Replace everything on this device${Sync.on() ? " and your synced devices" : ""} with the backup from ${String(data.exportedAt || "").slice(0, 10) || "that file"}? It has ${n} logged session${n === 1 ? "" : "s"}.`, "Restore", () => {
         S.db.importAll(data.db); if (data.sounds) restoreSounds(data.sounds); dropUndo(); if (data.draft) { S.draft = normDraft(data.draft) || S.draft; lsSet("wt.draft", S.draft); } toast("Backup restored"); render(); }, true); });
