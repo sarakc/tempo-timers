@@ -1,7 +1,7 @@
 // Tempo Timers offline support: keeps the app's own files on the device so it opens without a connection.
 // Bump CACHE when FILES changes; activate deletes this app's older caches (tempo-…), never another app's on the same site.
-const CACHE = "tempo-timers-v1";
-const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png", "./icons/apple-touch-icon.png",
+const CACHE = "tempo-timers-v2";
+const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png", "./icons/apple-touch-icon.png", "./icons/favicon-32.png", "./icons/favicon.svg",
   "./fonts/space-grotesk-latin-500-normal.woff2", "./fonts/space-grotesk-latin-600-normal.woff2", "./fonts/space-grotesk-latin-700-normal.woff2"];
 // cache: "reload" skips the browser's HTTP cache, so an install never stores a stale copy
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting())); });
