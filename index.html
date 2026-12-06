@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Tempo Timers</title>
+<title>Tempo</title>
 <meta name="description" content="Workout, focus, meditation and alarm timers in one simple app.">
 <meta name="theme-color" content="#f5f5f3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#25292d" media="(prefers-color-scheme: dark)">
@@ -52,7 +52,9 @@ main{max-width:720px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top))
 /* page heads */
 .phead{display:flex;align-items:flex-end;gap:10px;margin:4px 0 16px;min-height:48px}
 .eyebrow{font-size:14.5px;color:var(--muted);font-weight:600;margin-bottom:1px}
-.ptitle{font-size:36px;font-weight:700;line-height:1.08;letter-spacing:-.025em;margin:0;overflow-wrap:anywhere}
+.ptitle{font-size:36px;font-weight:700;line-height:1.08;letter-spacing:-.025em;margin:0;overflow-wrap:break-word}
+.phead .grow{min-width:min-content}
+.nw{white-space:nowrap}
 .phead .btn{margin-bottom:4px}
 .syncdot{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;border:0;background:var(--bg2);color:var(--muted);flex:none;padding:0;margin-bottom:2px}
 .syncdot.ok{color:var(--ink)} .syncdot.bad{color:var(--warn)} .syncdot.busy svg{animation:pulse 1.2s ease-in-out infinite}
@@ -108,6 +110,7 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
 .badge{width:30px;height:30px;border-radius:10px;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-family:"Space Grotesk",system-ui,sans-serif;font-weight:700;flex:none}
 .bl{font-weight:700;font-size:18px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:440px){.bh.tm .bl{font-size:0}} /* the badge names the superset when the total chip needs the room */
+@media (max-width:400px){.bh .bl{font-size:0}} /* and on a narrow phone, where the name would be cut short */
 .stepper{display:flex;align-items:center;border-radius:999px;background:var(--bg2)}
 .stepper button{width:32px;height:32px;border:0;background:none;font-size:20px;line-height:1;color:var(--ink)}
 .stepper span{min-width:62px;text-align:center;font-size:14.5px;font-weight:600}
@@ -177,11 +180,13 @@ body.dragging,body.dragging *{cursor:grabbing !important;user-select:none;-webki
 .fchips{display:flex;gap:6px;overflow-x:auto;padding:10px 0 2px;scrollbar-width:none}
 .fchips button,.cats button{flex:none;min-height:44px;border:0;background:var(--bg2);border-radius:999px;padding:7px 14px;font-size:15px;font-weight:600;color:var(--muted)}
 .fchips button.on,.cats button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.fchips.even{gap:4px}
+.fchips.even button{flex:1 1 auto;padding-inline:8px}
 .fh{font-size:13.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:700;margin:20px 4px 8px}
 .plan{padding:16px}
 .ptop{display:flex;align-items:flex-start;gap:6px}
 .pname{font-weight:700;font-size:18.5px;line-height:1.25}
-.pmeta{font-size:14px;color:var(--muted);margin-top:2px}
+.pmeta{font-size:14px;color:var(--muted);margin-top:2px;text-wrap:pretty}
 .pex{font-size:14.5px;color:var(--muted);margin:6px 0 10px;line-height:1.45}
 .pacts{display:flex;gap:6px}
 .pacts .btn{flex:1;padding:8px 6px;font-size:15px}
@@ -456,6 +461,7 @@ button.orow:active{transform:none;opacity:.6}
 .seg.mini{padding:2px;border-radius:10px}
 .seg.mini button{padding:6px 10px;font-size:14px;border-radius:8px}
 .lenbig{display:flex;align-items:center;justify-content:center;gap:14px;margin-top:14px}
+@media (max-width:380px){.lenbig{gap:4px}.lenbig .rb{width:46px;height:46px}} /* the − and + keep inside the page's margins */
 .rb{width:52px;height:52px;border-radius:50%;border:0;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);display:grid;place-items:center;flex:none;color:var(--ink)}
 .lenin{width:2.6ch;border:0;background:none;color:var(--ink);font-family:"Space Grotesk",system-ui,sans-serif;font-weight:700;font-size:126px;line-height:1;letter-spacing:-.04em;text-align:center;padding:0;outline:none;font-variant-numeric:tabular-nums;border-radius:14px}
 .lenin:focus{background:var(--bg2)}
@@ -1291,13 +1297,15 @@ function fitSummary(o) {
   const b = baseBlock(o);
   if (!b) return `<span class="muted">Add exercises and the timings will size themselves.</span>`;
   if (o.fit && o.fit.allSet) return `<span class="muted">All times are set by hand · <b>${fmt(totalAll(o))}</b></span>` + fitFixes(o);
-  return `<b>${sx(b.work)}</b> per exercise` + (o.restsOn ? ` · ${restChip(o, "ex")} to switch` : "") + ` · ${restChip(o, "rd")} between rounds` + (counts(o).nB ? ` · ${restChip(o, "bl")} between supersets` : "") + fitFixes(o);
+  const ph = t => `<span class="nw">${t}</span>`; // a line breaks between phrases, never inside one
+  return [ph(`<b>${sx(b.work)}</b> per exercise`), o.restsOn ? ph(`${restChip(o, "ex")} to switch`) : "", ph(`${restChip(o, "rd")} between rounds`), counts(o).nB ? ph(`${restChip(o, "bl")} between supersets`) : ""].filter(Boolean).join(" · ") + fitFixes(o);
 }
 const restScaleOf = o => num(o.restScale) ?? ({ work: .6, even: 1, rest: 1.5 }[o.balance] ?? 1);
 function restLine(o) {
   const b = baseBlock(o);
   if (!b) return `<span class="muted">Add exercises and the timings will size themselves.</span>`;
-  return `<b>${sx(b.work)}</b> work` + (o.restsOn ? ` · ${restChip(o, "ex")} switch` : "") + ` · ${restChip(o, "rd")} between rounds` + (counts(o).nB ? ` · ${restChip(o, "bl")} between supersets` : "");
+  const ph = t => `<span class="nw">${t}</span>`;
+  return [ph(`<b>${sx(b.work)}</b> work`), o.restsOn ? ph(`${restChip(o, "ex")} switch`) : "", ph(`${restChip(o, "rd")} between rounds`), counts(o).nB ? ph(`${restChip(o, "bl")} between supersets`) : ""].filter(Boolean).join(" · ");
 }
 function blockSum(b, o) {
   if (!b.exercises.some(e => e.name.trim())) return "Add exercises to this superset";
@@ -1580,7 +1588,7 @@ function viewToday() {
   const named = o.blocks.map((b, bi) => ({ b, bi, names: b.exercises.map(e => e.name.trim()).filter(Boolean) })).filter(x => x.names.length);
   const nEx = named.reduce((a, x) => a + x.names.length, 0), rs = [...new Set(named.map(x => x.b.rounds))];
   const tot = totalAll(o), r = resumeOK(o);
-  let h = `<div class="tday mode-workout">${todayHead(o.title)}`;
+  let h = `<div class="tday mode-workout">${todayHead()}`;
   if (q.items.length) h += `<div class="quick"><span class="ql">${q.label}</span>${q.items.map(t => `<button data-act="quick" data-id="${esc(t.id)}" class="${o.planId === t.id ? "on" : ""}">${esc(t.name)}</button>`).join("")}</div>`;
   h += `<div class="lenbig"><button class="rb" data-act="len-step" data-d="-1" aria-label="Shorter">${IC.minus}</button>
       <input class="lenin" inputmode="numeric" data-bind="targetMin" data-k="targetMin" value="${esc(fit ? o.targetMin : Math.max(1, Math.round(tot / 60)))}" aria-label="Workout length in minutes">
@@ -1588,7 +1596,7 @@ function viewToday() {
     <div class="lenunit">${fit ? "minutes" : "minutes · times set by hand"}</div>
     <div class="pills" id="lenpills">${LENS.map(v => `<button data-act="len" data-v="${v}" class="${fit && tm === v ? "on" : ""}">${v}</button>`).join("")}</div>
     <div class="fitline" id="fit-sum">${nEx ? fitSummary(o) : ""}</div>
-    <div class="card excard">${planNote(o.planId && tplById(o.planId))}<div class="exhead"><span class="small muted grow" style="font-weight:500">${nEx ? `${nEx} exercise${nEx > 1 ? "s" : ""} · ${rs.length === 1 ? rs[0] + " round" + (rs[0] > 1 ? "s" : "") + " each" : "mixed rounds"}` : "No exercises yet"}</span>
+    <div class="card excard">${planNote(o.planId && tplById(o.planId))}<div class="exhead"><span class="small muted grow" style="font-weight:500">${nEx ? `${nEx} exercise${nEx > 1 ? "s" : ""} · <span class="nw">${rs.length === 1 ? rs[0] + " round" + (rs[0] > 1 ? "s" : "") + " each" : "mixed rounds"}</span>` : "No exercises yet"}</span>
       ${nEx ? `<button class="tbtn" data-act="shuffle">${IC.shuffle}Shuffle</button><button class="tbtn" data-act="compose" style="text-decoration:underline;text-underline-offset:3px">Edit</button>`
             : `<button class="tbtn" data-act="fill">${IC.shuffle}Fill for me</button><button class="tbtn" data-act="compose" style="text-decoration:underline;text-underline-offset:3px">Choose</button>`}</div>`;
   named.forEach(x => { h += `<button class="exline" data-act="compose"><b>${LET(x.bi)}</b><span>${x.names.map(esc).join(" · ")}</span></button>`; });
@@ -1606,9 +1614,10 @@ function viewToday() {
 
 const syncDot = () => Sync.on() ? `<button class="syncdot" data-syncdot data-act="tab" data-tab="settings"></button>` : "";
 const pageHead = (title, eyebrow, right) => `<div class="phead"><div class="grow">${eyebrow ? `<div class="eyebrow">${eyebrow}</div>` : ""}<h1 class="ptitle">${title}</h1></div>${right || ""}${syncDot()}</div>`;
-function todayHead(title) {
+/* The head says Today whatever is loaded: a loaded workout's name is in its chip, its field and its "From" line. */
+function todayHead() {
   const wk = S.mode === "workout", reps = S.draft.mode === "reps";
-  return pageHead(esc(title || "Today"), esc(fmtDate(todayStr(), true))) +
+  return pageHead("Today", esc(fmtDate(todayStr(), true))) +
     `<div class="modebar" role="group" aria-label="Timer type">${MODES.map(m => `<button data-act="setmode" data-m="${m.id}" class="mode-${m.id} ${S.mode === m.id ? "on" : ""}"><i class="msq" aria-hidden="true"></i>${m.label}</button>`).join("")}</div>
     ${wk ? `<div class="wstyle" role="group" aria-label="Workout style"><button data-act="mode" data-m="timer" class="${reps ? "" : "on"}">Timed circuit</button><button data-act="mode" data-m="reps" class="${reps ? "on" : ""}">Sets & reps</button></div>` : ""}`;
 }
@@ -1617,7 +1626,7 @@ function viewTodayAny() {
   if (S.mode === "meditate") return viewMeditate();
   if (S.mode === "alarm") return viewAlarm();
   if (S.draft.mode === "timer") return viewToday();
-  return `<div class="tday mode-workout">${todayHead(S.draft.title)}</div>` + viewBuilder(S.draft);
+  return `<div class="tday mode-workout">${todayHead()}</div>` + viewBuilder(S.draft);
 }
 const bigNumRow = (k, val, label, cls) => `<div class="lenbig"><button class="rb" data-act="mstep" data-k="${k}" data-d="-1" aria-label="Less">${IC.minus}</button><div class="bignum ${cls || ""}">${esc(val)}</div><button class="rb" data-act="mstep" data-k="${k}" data-d="1" aria-label="More">${IC.plus}</button></div>${label ? `<div class="lenunit">${label}</div>` : ""}`;
 const mPills = (k, vals, cur, lab) => `<div class="pills">${vals.map(v => `<button data-act="mset" data-k="${k}" data-v="${esc(v)}" class="${String(cur) === String(v) ? "on" : ""}">${esc(lab ? lab(v) : v)}</button>`).join("")}</div>`;
@@ -1703,7 +1712,7 @@ function planCard(t) {
   } else acts = `<button class="btn accent" data-act="load-t" data-id="${esc(t.id)}">${IC.ps}Use</button><button class="btn" data-act="edit-t" data-id="${esc(t.id)}">Edit</button><button class="btn" data-act="dup-t" data-id="${esc(t.id)}">Duplicate</button>`;
   return `<div class="card plan">
     <div class="ptop"><div class="grow"><div class="pname">${esc(t.name)}</div>
-      <div class="pmeta"><span class="pill ${timer ? "t" : "r"}">${timer ? "Timer" : "Reps"}</span> ${shape}${len ? " · " + len : ""} · ${t.lastUsed ? "last done " + esc(fmtDate(t.lastUsed)) : "not done yet"}</div></div>
+      <div class="pmeta"><span class="pill ${timer ? "t" : "r"}">${timer ? "Timer" : "Reps"}</span> ${shape}${len ? ` · <span class="nw">${len}</span>` : ""} · <span class="nw">${t.lastUsed ? "last done " + esc(fmtDate(t.lastUsed)) : "not done yet"}</span></div></div>
       <button class="icon star ${t.starred ? "on" : ""}" data-act="star-t" data-id="${esc(t.id)}" aria-label="Favorite">${t.starred ? "★" : "☆"}</button></div>
     <div class="pex">${exs || "No exercises yet"}</div>
     ${lens}
@@ -1712,17 +1721,18 @@ function planCard(t) {
 }
 function viewPlans() {
   const q = S.wq.trim().toLowerCase(), f = S.wf, folders = folderList();
-  let h = `<div class="tday">${pageHead("Workouts", "", `<button class="btn sm" data-act="import">Import</button><button class="btn primary sm" data-act="new-t">${IC.plusS}New</button>`)}</div>
+  const more = `<div class="sublinks"><button class="link" data-act="import">Import workouts</button></div>`; // seldom used, so it stays out of the head
+  let h = `<div class="tday">${pageHead("Workouts", "", `<button class="btn primary sm" data-act="new-t">${IC.plusS}New</button>`)}</div>
     <input class="in search" id="wq" data-k="wq" type="search" placeholder="Search workouts or exercises" value="${esc(S.wq)}">
     <div class="fchips"><button data-act="wf" data-f="" class="${!f ? "on" : ""}">All</button><button data-act="wf" data-f="★" class="${f === "★" ? "on" : ""}">★ Favorites</button>${folders.map(x => `<button data-act="wf" data-f="${esc(x)}" class="${f === x ? "on" : ""}">${esc(x)}</button>`).join("")}</div>`;
-  if (!S.templates.length) return h + `<div class="card empty">${S.dbState === "on" && !S.loaded.tpl ? "Loading…" : `<div class="etitle">No saved workouts yet</div>Build one on Today and tap “Save as workout”, or start a new one here.<div style="margin-top:14px"><button class="btn primary" data-act="new-t">${IC.plusS}New workout</button></div>`}</div>`;
+  if (!S.templates.length) return h + `<div class="card empty">${S.dbState === "on" && !S.loaded.tpl ? "Loading…" : `<div class="etitle">No saved workouts yet</div>Build one on Today and tap “Save as workout”, or start a new one here.<div style="margin-top:14px"><button class="btn primary" data-act="new-t">${IC.plusS}New workout</button></div>`}</div>` + more;
   let list = S.templates.filter(t => !q || (t.name + " " + (t.folder || "") + " " + (t.blocks || []).map(b => (b.exercises || []).map(exLabel).join(" ")).join(" ")).toLowerCase().includes(q));
   if (f === "★") list = list.filter(t => t.starred); else if (f) list = list.filter(t => (t.folder || "").trim() === f);
   if (!list.length) return h + `<div class="card empty">No workouts match.</div>`;
-  if (f || q) return h + list.map(planCard).join("");
+  if (f || q) return h + list.map(planCard).join("") + more;
   for (const fo of folders) { const items = list.filter(t => (t.folder || "").trim() === fo); if (items.length) h += `<div class="fh">${esc(fo)} · ${items.length}</div>` + items.map(planCard).join(""); }
   const loose = list.filter(t => !(t.folder || "").trim()); if (loose.length) h += `<div class="fh">${folders.length ? "No folder" : "Workouts"} · ${loose.length}</div>` + loose.map(planCard).join("");
-  return h;
+  return h + more;
 }
 
 /* @testable */
@@ -1770,7 +1780,7 @@ function viewHistory() {
   const blocks = d => ["workout", "focus", "meditate"].map(k => (d.sec[k] ? `<i style="--mc:${KIND[k].dot};height:${Math.max(2, Math.round(d.sec[k] / busiest * 64))}px"></i>` : "") + `<i style="--mc:${KIND[k].dot};height:4px"></i>`.repeat(d.untimed[k])).join("");
   let h = `<div class="tday">${pageHead("History")}</div>
     <div class="hweek">This week · ${hm(wc.totalSec)}</div>
-    <div class="fchips" style="padding-top:0;margin-bottom:4px">${[["all", "All"], ["workout", "Workouts"], ["focus", "Focus"], ["meditate", "Meditation"]].map(([k, l]) => `<button data-act="hf" data-f="${k}" class="${F === k ? "on" : ""}">${l}</button>`).join("")}</div>
+    <div class="fchips even" style="padding-top:0;margin-bottom:4px">${[["all", "All"], ["workout", "Workout"], ["focus", "Focus"], ["meditate", "Meditate"]].map(([k, l]) => `<button data-act="hf" data-f="${k}" class="${F === k ? "on" : ""}">${l}</button>`).join("")}</div>
     <div class="wk" aria-hidden="true">${wc.days.map((d, i) => `<div class="wkd${d.date === today ? " now" : ""}"><div class="wkb">${blocks(d)}</div><span>${"MTWTFSS"[i]}</span></div>`).join("")}</div>`;
   if (F === "workout") {
     const counts_ = [...S.lastIdx.entries()].map(([k, v]) => ({ k, name: v[0].name, n: v.length })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
@@ -1791,7 +1801,7 @@ function viewHistory() {
     if (w.date !== day) { day = w.date; h += `<div class="hday">${esc(dayHeading(String(day), today))}</div>`; }
     const k = kindOf(w), open = !!S.open[w.id];
     let title, meta;
-    if (k === "workout") { const exN = (w.blocks || []).reduce((a, b) => a + (b.exercises || []).length, 0); title = `${w.title || "Workout"} · ${w.mode === "timer" ? "timer" : "reps"}`; meta = w.durationSec ? fmt(w.durationSec) : `${exN} exercises`; }
+    if (k === "workout") { const exN = (w.blocks || []).reduce((a, b) => a + (b.exercises || []).length, 0); title = w.title || "Workout"; meta = `${w.durationSec ? fmt(w.durationSec) : `${exN} exercises`}<br>${w.mode === "timer" ? "timer" : "reps"}`; }
     else if (k === "focus") { title = `Focus${w.title && w.title !== "Focus" ? " · " + w.title : ""}`; meta = `${hm(w.durationSec || 0)}<br>${esc(w.rounds || 0)} round${w.rounds === 1 ? "" : "s"}`; }
     else { title = `Meditation · ${(CLABEL.medGuide(w.guide) || "Off") === "Off" ? "no guide" : CLABEL.medGuide(w.guide).split(" · ")[0].toLowerCase() + " breathing"}`; meta = `${hm(w.durationSec || 0)}${w.feel ? "<br>" + esc(w.feel) : ""}`; }
     h += `<div class="hrow"><button class="hhead" data-act="hx" data-id="${esc(w.id)}" aria-expanded="${open}"><i class="msq" style="--mc:${KIND[k].dot};margin-top:7px" aria-hidden="true"></i><span class="grow"><b>${esc(title)}</b></span><span class="hmeta">${meta}</span></button>`;
@@ -2409,7 +2419,16 @@ function loggedTime(steps, spent, early, kind) {
   steps.forEach((x, j) => { if (x.kind !== kind) return; const got = !early && j === steps.length - 1 ? x.dur : Math.min(x.dur, Math.round((spent[j] || 0) / 1000)); sec += got; if (got >= x.dur * 0.9) rounds++; });
   return { sec, rounds };
 }
+/* The browser tab: the timer that is running (a workout by its name), then the alarm that is set, else the app's name. */
+function tabTitle(t, workoutName, alarmAt) {
+  if (t && !t.done) {
+    const name = t.mode === "workout" ? String(workoutName || "").trim() || "Workout" : t.mode === "focus" ? "Focus" : "Meditate";
+    return t.paused ? `${name} · paused` : name;
+  }
+  return alarmAt ? `Alarm · ${alarmAt}` : "Tempo";
+}
 /* @end-testable */
+const syncTitle = () => { const a = AL ? fmt12(atToHHMM(AL.at)) : null, t = tabTitle(T, S.draft && S.draft.title, a && `${a.t} ${a.ap}`); if (document.title !== t) document.title = t; };
 function tick() {
   if (!T || T.paused || T.done) return;
   const nowT = Date.now(), moved = catchUp(T, nowT);
@@ -2459,7 +2478,7 @@ function finishTimer(early, at) {
   bgAudioOff(); // after the final cue has started, so a locked phone doesn't suspend audio before it plays
   drawTimer(true);
 }
-function closeTimer() { if (T) clearInterval(T.int); T = null; wakeOff(); bgAudioOff(); try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch {} $("#timer").classList.remove("open"); render(); }
+function closeTimer() { if (T) clearInterval(T.int); T = null; wakeOff(); bgAudioOff(); try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch {} $("#timer").classList.remove("open"); syncTitle(); render(); }
 function askExit() { if (!T || T.done) return; if (!T.paused) togglePause(); T.ask = true; drawTimer(true); }
 function resumeFromAsk() { if (!T) return; T.ask = false; if (T.paused) togglePause(); else drawTimer(true); }
 function leaveTimer() { saveResume(); closeTimer(); toast("Paused — tap Resume when you're ready."); }
@@ -2518,7 +2537,7 @@ function drawOther(full) {
       <div class="tmain" data-act="t-pause">
         <div class="tlab2">${held ? "Up next" : T.paused ? "Paused" : esc(st.label)}</div>
         <div class="tbig mm" id="tnum">${fmt(Math.ceil(rem))}</div>
-        ${isF ? `<label class="ftask"><span>Working on</span><input data-ftask value="${esc(T.task || "")}" placeholder="What are you working on?"></label>` : `<div class="tname2">${held ? esc(st.label) : "Step away from the screen"}</div><div class="tmeta2">${Math.round(st.dur / 60)} min · round ${st.round} of ${st.of} done</div>`}
+        ${isF ? `<label class="ftask"><span>Working on</span><input data-ftask value="${esc(T.task || "")}"></label>` : `<div class="tname2">${held ? esc(st.label) : "Step away from the screen"}</div><div class="tmeta2">${Math.round(st.dur / 60)} min · round ${st.round} of ${st.of} done</div>`}
         <div class="taphint">${held ? "Start when you're ready" : T.paused ? "Tap anywhere to resume" : "Tap anywhere to pause"}</div>
       </div>
       <div class="tnext"><span>Next</span><b>${next ? esc(next.kind === "focus" ? `Focus · round ${next.round}` : `${next.label} · ${Math.round(next.dur / 60)} min`) : "Done"}</b></div>
@@ -2572,6 +2591,7 @@ const sessNote = (cls) => S.openNote || (S.draft.notes || "").trim()
   : `<button class="link addnote" data-act="note-open">+ Add a note</button>`;
 function drawTimer(full) {
   const el = $("#timer"); if (!T) return;
+  if (full) syncTitle();
   if (T.mode !== "workout") return drawOther(full);
   const st = T.steps[T.i], total = T.steps.reduce((a, s) => a + s.dur, 0);
   const doneBefore = T.steps.slice(0, T.i).reduce((a, s) => a + s.dur, 0);
@@ -2705,9 +2725,9 @@ function initAlarm() {
 }
 function armAlarm() { ensureAudio(); warmSounds([settings().sAlarm]); AL = { at: nextAt(settings().alarmTime) }; lsSet("tempo.alarm", AL); wakeOn(); openBedside(); }
 function rearmIfNeeded() { if (AL && !AL.ringing && !AL.snoozed) { AL.at = nextAt(settings().alarmTime); lsSet("tempo.alarm", AL); } }
-function openBedside() { $("#alarm").className = "open night"; drawAlarm(); wakeOn(); }
+function openBedside() { $("#alarm").className = "open night"; drawAlarm(); wakeOn(); syncTitle(); }
 function closeAlarmUI() { $("#alarm").className = ""; $("#alarm").innerHTML = ""; wakeOff(); } // "Back" keeps the lock while the alarm is armed
-function alarmOff() { stopRing(); AL = null; lsSet("tempo.alarm", null); closeAlarmUI(); render(); toast("Alarm off"); }
+function alarmOff() { stopRing(); AL = null; lsSet("tempo.alarm", null); closeAlarmUI(); syncTitle(); render(); toast("Alarm off"); }
 function alarmTick() {
   if (!AL) return;
   if (!AL.ringing && Date.now() >= AL.at) { startRing(); return; }
@@ -2730,7 +2750,7 @@ function startRing() {
 function stopRing() { clearInterval(ringT); ringT = null; stopAllSounds(); }
 function alarmPreview(v) { if (v === "beeps") { for (let i = 0; i < 4; i++) beep(988, 0.12, i * 0.2, 0.35); } else bowl(0.4); }
 function snooze() { stopRing(); const m = int(settings().alarmSnooze, 9); AL = { at: Date.now() + m * 60e3, snoozed: true }; lsSet("tempo.alarm", AL); openBedside(); toast(`Snoozing for ${m} min`); }
-function wakeUp() { stopRing(); AL = null; lsSet("tempo.alarm", null); closeAlarmUI(); render(); toast("Good morning"); }
+function wakeUp() { stopRing(); AL = null; lsSet("tempo.alarm", null); closeAlarmUI(); syncTitle(); render(); toast("Good morning"); }
 function drawAlarm(partial) {
   const el = $("#alarm"); if (!AL) return;
   const now = new Date(), c = fmt12(hhmm(now.getHours(), now.getMinutes()));
