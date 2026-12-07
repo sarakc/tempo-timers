@@ -535,10 +535,12 @@ button.lenunit{display:flex;align-items:center;gap:2px;margin:2px auto 0;padding
 .tctl2{display:flex;align-items:center;gap:12px;padding:4px 18px calc(22px + env(safe-area-inset-bottom))}
 .tctl2 button{border:0;width:56px;height:56px;border-radius:50%;background:color-mix(in srgb,currentColor 12%,transparent);color:inherit;display:grid;place-items:center;flex:none}
 .tctl2 button.alt{width:auto;padding:0 22px;border-radius:28px;font-weight:700;font-size:16.5px}
-.tbig.mm.over{font-size:clamp(72px,23vw,140px)}
+.tbig.mm.over{font-size:clamp(64px,21vw,140px)}
 .tpick{display:flex;flex-direction:column;gap:8px;margin-top:22px;font-size:13.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;opacity:.9}
 .tpick div{display:flex;gap:6px}
 .tpick button{flex:1 1 0;min-height:44px;border:1.5px solid color-mix(in srgb,currentColor 35%,transparent);background:transparent;color:inherit;border-radius:999px;font-size:16px;font-weight:700;letter-spacing:0;text-transform:none}
+.tbrk div{flex-direction:column}
+.tbrk button{flex:none;min-width:0;padding:0 16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tpick button.on{background:var(--pfg);color:var(--pbg);border-color:var(--pfg)}
 .tctl2 button.main{flex:1;width:auto;height:62px;border-radius:31px;background:var(--pfg);color:var(--pbg);display:flex;align-items:center;justify-content:center;gap:8px;font-weight:700;font-size:18px}
 @media (max-width:420px){.tset{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -2671,7 +2673,9 @@ function wakeOff() {
 }
 const nextWorkIdx = i => { for (let j = i + 1; j < T.steps.length; j++) if (T.steps[j].k === "work") return j; return -1; };
 const prevWorkIdx = i => { for (let j = i - 1; j >= 0; j--) if (T.steps[j].k === "work") return j; return -1; };
-const exName = st => exTitle(S.draft.blocks[st.b]?.exercises[st.e]);
+/* The workout the player runs: a break workout's own copy (T.draft), else the one on Today */
+const PD = () => (T && T.draft) || S.draft;
+const exName = st => exTitle(PD().blocks[st.b]?.exercises[st.e]);
 const stName = st => exName(st) + (st.side ? ` · side ${st.side}` : "");
 const firstNamed = blk => blk.exercises.findIndex(e => !e.rest && exTitle(e));
 
@@ -2724,15 +2728,16 @@ function startTimer(fresh) {
 function startSession(mode, steps, extra) {
   if (!steps.length) return;
   ensureAudio(); wakeOn(); stopRest(); closeSheet(); $("#toast").classList.remove("show");
-  { const st0 = settings(); warmSounds([st0.sFocusStart, st0.sFocusBreak, st0.sFocusCount, st0.sFocusDone, st0.sMedStart, st0.sMedInterval, st0.sMedEnd]); }
+  { const st0 = settings(); warmSounds([st0.sFocusStart, st0.sFocusBreak, st0.sFocusCount, st0.sFocusDone, st0.sMedStart, st0.sMedInterval, st0.sMedEnd, ...(mode === "workout" ? [st0.sWorkGo, st0.sWorkRest, st0.sWorkCount] : [])]); }
   const now = Date.now();
   T = Object.assign({ mode, steps, i: 0, paused: false, remaining: steps[0].dur * 1000, endAt: now + steps[0].dur * 1000, started: now, lastTick: now, pausedMs: 0, pausedAt: null, cueKey: null, done: false, ask: false }, extra || {});
   $("#timer").classList.add("open"); renderRest(); renderBar();
   T.int = setInterval(tick, 100);
-  bgAudioOff(); cue(); drawTimer(true);
+  if (mode === "workout" && settings().bgAudio) bgAudioOn(); else bgAudioOff();
+  cue(); drawTimer(true);
 }
 function saveResume() {
-  if (!T || T.done || T.mode !== "workout") return;
+  if (!T || T.done || T.mode !== "workout" || T.draft) return;
   S.draft.resume = { i: T.i, rem: Math.round(T.paused ? T.remaining : T.endAt - Date.now()), el: elapsedSec(), sig: T.sig, adj: T.adj };
   saveDraftSoon();
 }
@@ -2745,8 +2750,8 @@ function phaseInfo(i) {
   const n = nextWorkIdx(i), nx = n >= 0 ? T.steps[n] : null;
   if (st.sub === "ready") return { label: "Get ready", sub: "First up" };
   if (st.sub === "switch") return { label: "Get ready", sub: "Move to the next exercise" };
-  if (st.sub === "round") { const R = nx ? S.draft.blocks[nx.b].rounds : 0; return { label: "Rest", sub: nx ? (nx.r + 1 === R ? "Last round next" : `Round ${nx.r + 1} of ${R} next`) : "" }; }
-  return { label: "Rest", sub: nx ? `${blockLabel(S.draft.blocks[nx.b], nx.b)} next` : "" };
+  if (st.sub === "round") { const R = nx ? PD().blocks[nx.b].rounds : 0; return { label: "Rest", sub: nx ? (nx.r + 1 === R ? "Last round next" : `Round ${nx.r + 1} of ${R} next`) : "" }; }
+  return { label: "Rest", sub: nx ? `${blockLabel(PD().blocks[nx.b], nx.b)} next` : "" };
 }
 function cue(prefix) {
   const st = T.steps[T.i]; if (!st) return; prefix = prefix || "";
@@ -2754,7 +2759,7 @@ function cue(prefix) {
   if (T.mode !== "workout") return cueOther(st, prefix);
   if (st.k === "work") {
     playSound(s.sWorkGo); buzz([220]);
-    const blk = S.draft.blocks[st.b]; let pre = "Go. ";
+    const blk = PD().blocks[st.b]; let pre = "Go. ";
     if (s.cues) { if (nextWorkIdx(T.i) < 0) pre = "Last one! "; else if (blk.rounds > 1 && st.r === blk.rounds - 1 && st.e === firstNamed(blk) && st.side !== 2) pre = "Last round. Go. "; }
     say(prefix + pre + exName(st) + (st.side ? `, side ${st.side}` : "")); return;
   }
@@ -2783,6 +2788,11 @@ function overCue() {
   if (!nx) { playSound(s.sFocusDone); buzz([150, 80, 300]); say("Last round done."); return; }
   playSound(nx.kind === "break" ? s.sFocusBreak : s.sFocusStart); buzz([200, 100, 200]);
   say(nx.kind === "break" ? `Round done. Start your ${nx.long ? "long " : ""}break when you're ready.` : `Break's over. Start round ${nx.round} when you're ready.`);
+}
+/* A break workout or meditation has ended and counts on: focus is next */
+function breakOverCue() {
+  const s = settings(), nx = T.focusT.steps[T.focusT.i]; playSound(s.sFocusStart); buzz([200, 100, 200]);
+  say(`Break's over. Start round ${nx.round} when you're ready.`);
 }
 function secondCue(st, sec) {
   const s = settings();
@@ -2830,6 +2840,16 @@ function overOn(t, pick, skip, now) {
   t.i = j; t.remaining = t.steps[j].dur * 1000; t.endAt = now + t.remaining;
   return "moved";
 }
+/* The saved workouts offered for a focus break: those tagged break, shuffled (rand like Math.random), one version of
+   each workout, at most n */
+function breakChoices(plans, rand, n) {
+  const pool = (plans || []).filter(t => hasTag(t, "break")), seen = new Set();
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  return pool.filter(t => { const v = versionOf(t.name), k = v.label ? "v:" + v.group.toLowerCase() : "t:" + t.id; return !seen.has(k) && seen.add(k); }).slice(0, n ?? 3);
+}
+/* Seconds a break workout or meditation ran: each step's time inside its own span, never past its length, so the
+   time it counted on isn't logged */
+const ranSec = t => t.steps.reduce((a, x, j) => a + Math.min(x.dur, Math.round(((t.spent || {})[j] || 0) / 1000)), 0);
 /* Seconds and whole rounds logged for the steps of one kind ("focus" or "med"). A finished session gets its last step
    in full. extra (seconds by step index) is time over that was added; a round still counts by its planned length. */
 function loggedTime(steps, spent, early, kind, extra) {
@@ -2846,12 +2866,17 @@ function tabTitle(t, workoutName, alarmAt) {
   return alarmAt ? `Alarm · ${alarmAt}` : "Tempo";
 }
 /* @end-testable */
-const syncTitle = () => { const a = AL ? fmt12(atToHHMM(AL.at)) : null, t = tabTitle(T, S.draft && S.draft.title, a && `${a.t} ${a.ap}`); if (document.title !== t) document.title = t; };
+const syncTitle = () => { const a = AL ? fmt12(atToHHMM(AL.at)) : null, t = tabTitle(T, PD() && PD().title, a && `${a.t} ${a.ap}`); if (document.title !== t) document.title = t; };
 function tick() {
   if (!T || T.paused || T.done) return;
   const nowT = Date.now(), moved = catchUp(T, nowT);
   if (moved === "done") { finishTimer(false, T.endAt); return; } // logged as ending when the last step did, not when the screen came back
-  if (moved === "over") { T.remaining = 0; T.overPick = T.steps[T.i].kind === "focus" ? "focus" : ""; overCue(); drawTimer(true); return; }
+  if (moved === "over") {
+    T.remaining = 0;
+    if (T.focusT) breakOverCue();
+    else { const st = T.steps[T.i], nx = T.steps[T.i + 1]; T.overPick = st.kind === "focus" ? "focus" : ""; T.brk = st.kind === "focus" && nx?.kind === "break" ? breakChoices(S.templates, Math.random).map(t => t.id) : null; overCue(); }
+    drawTimer(true); return;
+  }
   if (T.over) { drawTimer(false); return; }
   const changed = moved === "moved";
   if (!T.paused) T.remaining = T.endAt - nowT;
@@ -2862,6 +2887,7 @@ function tick() {
   drawTimer(false);
 }
 function gotoStep(i) {
+  if (i >= T.steps.length && T.focusT) { T.i = T.steps.length - 1; T.over = true; T.endAt = Date.now(); T.remaining = 0; T.paused = false; breakOverCue(); drawTimer(true); return; }
   if (i >= T.steps.length) { finishTimer(false); return; }
   T.i = Math.max(0, i); T.remaining = T.steps[T.i].dur * 1000; T.endAt = Date.now() + T.remaining; T.cueKey = T.i + ":" + T.steps[T.i].dur;
   if (!T.paused) cue(); saveResume(); drawTimer(true);
@@ -2886,7 +2912,9 @@ function prevStep() { const st = T.steps[T.i]; const el = st.dur * 1000 - T.rema
 const elapsedSec = () => T ? Math.round(((T.done ? T.doneAt : (T.paused ? T.pausedAt : Date.now())) - T.started - T.pausedMs) / 1000) : 0;
 /* Goes on from counting on (Start break, Skip break, Start focus, Finish). The sounds played when the block ended. */
 function goOn(skip) {
-  if (!T || !T.over || T.ask) return;
+  if (!T || T.done) return;
+  if (T.focusT) { backToFocus(false); return; }
+  if (!T.over || T.ask) return;
   const now = Date.now(), r = overOn(T, T.overPick, skip, now);
   if (r === "done") { finishTimer(false, now, true); return; }
   T.overPick = ""; T.cueKey = T.i + ":" + T.steps[T.i].dur; drawTimer(true);
@@ -2894,10 +2922,49 @@ function goOn(skip) {
 /* End and log it. While counting on, it does what going on would, with the extra time as picked. */
 function endTimer() {
   if (!T) return;
+  if (T.focusT) { backToFocus(true); return; }
   if (T.over) { const now = Date.now(); if (overOn(T, T.overPick, false, now) === "done") { finishTimer(false, now, true); return; } }
   finishTimer(true);
 }
+/* A focus break as a workout (a saved workout's id) or a meditation ("med"), run in place of the break. Focus waits
+   in T.focusT, already on its next round; the extra time goes to the round that ended or nowhere (spec 2026-12-07-focus-overtime). */
+function breakGo(v) {
+  if (!T || !T.over || T.ask || T.mode !== "focus" || T.focusT) return;
+  const F = T, br = F.steps[F.i + 1]; if (!br || br.kind !== "break") return;
+  let steps, extra;
+  if (v === "med") { steps = medSteps(Object.assign({}, settings(), { medSettle: 0, medMin: br.dur / 60 })); extra = { label: "Meditate" }; }
+  else {
+    const tp = tplById(v); if (!tp) return;
+    const d = dayFrom(tp); d.date = todayStr(); d.startedAt = Date.now(); steps = buildSteps(d);
+    if (!steps.length) { toast("That workout has no exercises."); return; }
+    extra = { draft: d, adj: {}, label: tp.name || "Workout" };
+  }
+  steps[steps.length - 1].wait = true;
+  overOn(F, F.overPick === "focus" ? "focus" : "drop", true, Date.now());
+  clearInterval(F.int);
+  startSession(extra.draft ? "workout" : "meditate", steps, Object.assign(extra, { focusT: F }));
+}
+/* Leaves a break workout or meditation: logs it, then starts focus's next round, or with end, ends focus there */
+function backToFocus(end) {
+  const B = T, F = B.focusT, now = Date.now();
+  if (!B.paused) catchUp(B, now);
+  clearInterval(B.int); bgAudioOff(); try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch {}
+  logBreak(B);
+  T = F; F.paused = false; F.ask = false; F.lastTick = now; F.remaining = F.steps[F.i].dur * 1000; F.endAt = now + F.remaining; F.cueKey = F.i + ":" + F.steps[F.i].dur;
+  if (end) { finishTimer(true, now); return; }
+  T.int = setInterval(tick, 100); cue(); drawTimer(true);
+}
+/* A break workout or meditation goes to History as its own entry, quietly; under half a minute isn't kept */
+function logBreak(B) {
+  const sec = ranSec(B); if (sec < 30 || !S.db) return;
+  let doc;
+  if (B.mode === "meditate") doc = { mode: "meditate", date: todayStr(), title: "Meditation", guide: settings().medGuide, durationSec: sec, feel: "", notes: "" };
+  else { doc = workoutDoc(B.draft); if (!doc) return; doc.durationSec = sec; }
+  doc.createdAt = Date.now();
+  Promise.resolve().then(() => S.db.collection("workouts").add(clone(doc))).then(() => { if (B.draft) markUsed(B.draft, doc.date); }, handleErr);
+}
 function finishTimer(early, at, quiet) {
+  if (T.focusT) { backToFocus(true); return; } // a break workout or meditation never has a finish of its own
   if (T.paused && T.pausedAt) { T.pausedMs += Date.now() - T.pausedAt; T.pausedAt = null; }
   T.done = true; T.early = !!early; T.ask = false; T.doneAt = at || Date.now(); clearInterval(T.int); wakeOff();
   if (T.mode === "workout") { S.draft.durationSec = elapsedSec(); S.draft.doneOn = dayOf(T.doneAt); delete S.draft.resume; saveDraftSoon(); }
@@ -2968,6 +3035,7 @@ function drawOther(full) {
     const isF = st.kind === "focus", over = T.over, next = T.steps[T.i + 1];
     const segs = T.steps.map((x, i) => `<i class="${x.kind === "focus" ? "" : "r"}" style="flex:${x.dur} 1 0"><b${i === T.i ? ' id="tsegcur"' : ""} style="width:${i < T.i ? 100 : i > T.i ? 0 : (100 * (1 - rem / x.dur)).toFixed(1)}%"></b></i>`).join("");
     const picks = over && isF ? [["focus", "Focus"], ...(next ? [["break", "Break"]] : []), ["drop", "Drop"]] : [];
+    const brkRow = over && isF && next?.kind === "break" ? `<div class="tpick tbrk"><span id="tbrkl">Instead</span><div role="group" aria-labelledby="tbrkl"><button data-act="t-brk" data-v="med">Meditate</button>${(T.brk || []).map(tplById).filter(Boolean).map(tp => `<button data-act="t-brk" data-v="${esc(tp.id)}">${esc(tp.name || "Workout")}</button>`).join("")}</div></div>` : "";
     const pickRow = picks.length ? `<div class="tpick"><span id="tpickl">Extra time</span><div role="group" aria-labelledby="tpickl">${picks.map(([v, l]) => `<button data-act="t-pick" data-v="${v}" aria-pressed="${T.overPick === v}" class="${T.overPick === v ? "on" : ""}">${l}</button>`).join("")}</div></div>` : "";
     const ctl = !over ? `<button data-act="t-prev" aria-label="Restart this part">${IC.prev}</button><button class="main" data-act="t-pause">${T.paused ? IC.play + "Resume" : IC.pause + "Pause"}</button><button data-act="t-next" aria-label="Skip">${IC.next}</button>`
       : !next ? `<button class="main" data-act="t-on">Finish</button>`
@@ -2978,7 +3046,7 @@ function drawOther(full) {
         <div class="tlab2">${over ? "Over" : T.paused ? "Paused" : esc(st.label)}</div>
         <div class="tbig mm${over ? " over" : ""}" id="tnum">${over ? "+" + fmt(overSec(T, Date.now())) : fmt(Math.ceil(rem))}</div>
         ${isF ? `<label class="ftask"><span>Working on</span><input data-ftask value="${esc(T.task || "")}"></label>` : `<div class="tname2">${over ? esc(st.label) : "Step away from the screen"}</div><div class="tmeta2">${Math.round(st.dur / 60)} min · round ${st.round} of ${st.of} done</div>`}
-        ${pickRow}
+        ${pickRow}${brkRow}
         <div class="taphint">${!over && T.paused ? "Paused" : ""}</div>
       </div>
       <div class="tnext"><span>Next</span><b>${next ? esc(next.kind === "focus" ? `Focus · round ${next.round}` : `${next.label} · ${Math.round(next.dur / 60)} min`) : "Done"}</b></div>
@@ -2987,9 +3055,24 @@ function drawOther(full) {
   el.innerHTML = top + body;
   if (med && !T.done && !T.ask) breathUpdate(st, rem);
 }
+/* A break workout or meditation that has run out (counting on) or is paused: Start focus goes on, End ends focus too */
+function drawBreakHold(full) {
+  const F = T.focusT, nx = F.steps[F.i], over = T.over && !T.ask, num = () => "+" + fmt(overSec(T, Date.now()));
+  if (!full) { const n = $("#tnum"); if (n && over) n.textContent = num(); return; }
+  const el = $("#timer"), planned = T.steps.reduce((a, x) => a + x.dur, 0);
+  el.className = "open " + (T.mode === "meditate" ? "med" : "rest");
+  const top = `<div class="tt"><button class="tb" data-act="t-x" aria-label="${T.ask ? "Back" : "Pause"}">${IC.close}</button><div class="tm"></div><button class="tb" data-act="t-mute" aria-label="${S.muted ? "Sound off" : "Sound on"}">${S.muted ? IC.mute : IC.sound}</button></div>`;
+  const what = `<div class="tname2">${esc(T.label)}</div><div class="tmeta2">${fmt(planned)} · round ${nx.round - 1} of ${nx.of} done</div>`;
+  el.innerHTML = top + (over
+    ? `<div class="tmain"><div class="tlab2">Over</div><div class="tbig mm over" id="tnum">${num()}</div>${what}</div>
+      <div class="tnext"><span>Next</span><b>Focus · round ${nx.round}</b></div>
+      <div class="tctl2"><button class="main" data-act="t-on">${IC.play}Start focus</button></div>`
+    : `<div class="tbody"><div class="phase">Paused</div>${what}
+      <div class="tdone"><button class="btn big w" data-act="t-resume">Resume</button><button class="btn big o" data-act="t-on">Start focus</button><button class="btn big o" data-act="t-end">End and log it</button></div></div>`);
+}
 function logInputs(st, which) {
   if (!st) return "";
-  const blk = S.draft.blocks[st.b], set = blk.exercises[st.e].sets[st.r], last = lastFor(exName(st)), unit = settings().unit;
+  const blk = PD().blocks[st.b], set = blk.exercises[st.e].sets[st.r], last = lastFor(exName(st)), unit = settings().unit;
   const lw = last ? (last.sets[st.r]?.w || last.sets[last.sets.length - 1]?.w || "") : "", lr = last ? (last.sets[st.r]?.r || "") : "";
   let h = "";
   if (which.includes("w")) h += `<label class="tw"><span>Weight</span><input inputmode="decimal" data-tset="${st.b},${st.e},${st.r},w" value="${esc(set.w)}" placeholder="${esc(lw)}"><span>${esc(unit)}</span></label>`;
@@ -3035,6 +3118,7 @@ const sessNote = (cls) => S.openNote || (S.draft.notes || "").trim()
 function drawTimer(full) {
   const el = $("#timer"); if (!T) return;
   if (full) syncTitle();
+  if (T.focusT && !T.done && (T.over || T.ask)) return drawBreakHold(full);
   if (T.mode !== "workout") return drawOther(full);
   const st = T.steps[T.i], total = T.steps.reduce((a, s) => a + s.dur, 0);
   const doneBefore = T.steps.slice(0, T.i).reduce((a, s) => a + s.dur, 0);
@@ -3059,9 +3143,9 @@ function drawTimer(full) {
     } else {
       const p = phaseInfo(T.i), isWork = st.k === "work";
       const tgtIdx = isWork ? T.i : nextWorkIdx(T.i), tgt = tgtIdx >= 0 ? T.steps[tgtIdx] : null;
-      const blk = tgt ? S.draft.blocks[tgt.b] : null;
+      const blk = tgt ? PD().blocks[tgt.b] : null;
       const ups = []; let j = tgtIdx; while (ups.length < 3 && j >= 0) { j = nextWorkIdx(j); if (j >= 0 && T.steps[j].side !== 2) ups.push(exName(T.steps[j])); }
-      const reps = !!S.draft.logReps, prevI = prevWorkIdx(T.i), prev = !isWork && prevI >= 0 ? T.steps[prevI] : null;
+      const reps = !!PD().logReps, prevI = prevWorkIdx(T.i), prev = !isWork && prevI >= 0 ? T.steps[prevI] : null;
       let logs = "";
       if (!isWork && st.sub !== "side") { if (reps && prev) logs += `<div class="tmeta" style="width:100%">Reps for ${esc(exName(prev))}:</div>` + logInputs(prev, "r"); if (tgt) logs += (reps && prev ? `<div class="tmeta" style="width:100%;margin-top:4px">Weight for ${esc(exName(tgt))}:</div>` : "") + logInputs(tgt, "w"); }
       const nxS = T.steps[T.i + 1], segNext = st.sub === "ready" && nxS?.k === "seg";
@@ -3312,23 +3396,32 @@ async function logSession(d) {
   S.tab = "history"; S.hf = "all"; window.scrollTo(0, 0); toast(d.mode === "focus" ? "Focus logged" : "Session logged");
   return true;
 }
-async function finishWorkout() {
-  const d = S.draft, timer = d.mode === "timer";
+/* The History entry for a workout draft, or null when it has no exercises */
+function workoutDoc(d) {
+  const timer = d.mode === "timer";
   const blocks = d.blocks.map((b, bi) => ({ label: blockLabel(b, bi), rounds: b.rounds, work: int(b.work, 0), restEx: int(b.restEx, 0), restRound: int(b.restRound, 0), ...lockOf(b),
     exercises: b.exercises.filter(e => !e.rest && e.name.trim()).map(e => sessionExercise(e, b.rounds)) }))
     .filter(b => b.exercises.length);
-  if (!blocks.length) { toast("Add at least one exercise before logging."); return false; }
-  if (!S.db) { toast("Saving isn't available in this view."); return false; }
-  const doc = { date: draftDay(d), title: (d.title || "").trim(), mode: d.mode, blocks, notes: (d.notes || "").trim(), planId: d.planId || null,
+  if (!blocks.length) return null;
+  return { date: draftDay(d), title: (d.title || "").trim(), mode: d.mode, blocks, notes: (d.notes || "").trim(), planId: d.planId || null,
     restBlock: int(d.restBlock, 0), ready: int(d.ready, 0), restsOn: !!d.restsOn, autoFit: !!d.autoFit, targetMin: num(d.targetMin), balance: d.balance || "even", logReps: !!d.logReps,
     ...(num(d.restScale) != null ? { restScale: num(d.restScale) } : {}), restLocks: d.restLocks ? { ...d.restLocks } : {},
     ...(timer && d.warmup ? { warmup: { ...d.warmup } } : {}), ...(timer && d.cooldown ? { cooldown: { ...d.cooldown } } : {}),
     durationSec: d.durationSec || (d.startedAt ? Math.round((Date.now() - d.startedAt) / 1000) : null), createdAt: Date.now() };
+}
+/* A saved workout's last use moves up to date */
+function markUsed(d, date) {
+  const base = d.planId && tplById(d.planId);
+  if (base && (!base.lastUsed || base.lastUsed < date)) writeDoc("templates/" + base.id, Object.assign(stripId(base), { lastUsed: date }));
+}
+async function finishWorkout() {
+  const d = S.draft, doc = workoutDoc(d);
+  if (!doc) { toast("Add at least one exercise before logging."); return false; }
+  if (!S.db) { toast("Saving isn't available in this view."); return false; }
   setSync("Saving…");
   try { await S.db.collection("workouts").add(clone(doc)); }
   catch (e) { handleErr(e); return false; }
-  const base = d.planId && tplById(d.planId);
-  if (base && (!base.lastUsed || base.lastUsed < doc.date)) writeDoc("templates/" + base.id, Object.assign(stripId(base), { lastUsed: doc.date }));
+  markUsed(d, doc.date);
   dropUndo(); S.draft = blankDraft(d.mode); S.openEx.clear(); S.openNote = false; lsSet("wt.draft", null); writeDoc("drafts/current", null); // clears an older version's copy
   S.tab = "history"; stopRest(); window.scrollTo(0, 0); render(); toast("Workout logged 💪");
   return true;
@@ -3448,6 +3541,7 @@ document.addEventListener("click", e => {
     case "t-end": endTimer(); break;
     case "t-pick": if (T && T.over) { T.overPick = t.dataset.v; drawTimer(true); } break;
     case "t-on": goOn(t.dataset.v === "skip"); break;
+    case "t-brk": breakGo(t.dataset.v); break;
     case "t-leave": if (T) leaveTimer(); break;
     case "t-close": closeTimer(); break;
     case "ex-open": { if (S.openEx.has(id)) S.openEx.delete(id); else S.openEx.add(id); if (T && T.done) drawTimer(true); else render();
@@ -3571,7 +3665,7 @@ document.addEventListener("input", e => {
     touch(o); updTimerUI(); return;
   }
   if (t.dataset.set) { const [b, x, s, f] = t.dataset.set.split(","); S.draft.blocks[+b].exercises[+x].sets[+s][f] = t.value; if (!S.draft.startedAt) S.draft.startedAt = Date.now(); saveDraftSoon(); return; }
-  if (t.dataset.tset) { const [b, x, s, f] = t.dataset.tset.split(","); S.draft.blocks[+b].exercises[+x].sets[+s][f] = t.value; saveDraftSoon(); return; }
+  if (t.dataset.tset) { const [b, x, s, f] = t.dataset.tset.split(","), d = PD(); d.blocks[+b].exercises[+x].sets[+s][f] = t.value; if (d === S.draft) saveDraftSoon(); return; }
   if (t.dataset.blk) { const [b, f] = t.dataset.blk.split(","); if (f === "total") return; o.blocks[+b][f] = t.value.replace(/[^0-9]/g, ""); touch(o); updTimerUI(); return; }
   if ("wtstep" in t.dataset) { const v = num(t.value); S.wtTxt = t.value; S.settings = Object.assign({}, S.settings, { wtStep: v > 0 ? v : null }); saveSettingsSoon(); return; }
   if ("voice" in t.dataset) { S.voice = t.checked; lsSet("wt.voice", S.voice); if (S.voice) say("Voice on"); else try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch {} render(); return; }
