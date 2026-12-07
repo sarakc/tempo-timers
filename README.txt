@@ -27,6 +27,22 @@ SOUNDS
   Choose from the built-in sounds or "Add a sound file" from your phone (MP3, WAV or M4A, up to 5 MB).
   Your sound files stay on the device and are included in backups.
 
+EXERCISES AND IMPORTS
+  Workouts > Exercises is the exercise library. Tap an exercise to set its category, "Each side",
+  "Gym only", its own seconds and a cue; they come along whenever it is picked into a workout.
+  A workout with a gym-only exercise says Gym on its card, and the Home filter leaves it out.
+  Fill for me can stay at Home (no gym-only exercises) or go to the Gym.
+  In a saved workout, "Any <category>" leaves a line open: it is filled each time the workout is
+  loaded, and Shuffle on Today picks again.
+  "Import" at the foot of Workouts or Exercises reads two kinds of CSV:
+    Routines: Routine, Block, Interval, Type, Duration (s), Rounds, Cue. Type is Work, Prep or
+      Rest (a timed rest step; a Prep that opens a routine is its get-ready countdown) or Any
+      (an open slot; Interval names the category). A routine with no seconds is sets & reps,
+      and Rounds gives each block's sets. "Pallof press (left side to anchor)" and
+      "Bird dog, round 2" count as Pallof press and Bird dog.
+    Exercises: Exercise, Category, Each side, Gym only, Seconds, Cue. Only what is still unset
+      is filled in.
+
 START LINKS
   A link can open a timer ready to start (it never starts on its own):
     https://sarakc.github.io/tempo-timers/#start=workout     (or focus, or meditate)
@@ -40,7 +56,7 @@ YOUR DATA AND SYNC
     1. Create a token at github.com/settings/tokens/new?scopes=gist (only the "gist" box,
        no expiration). Save it in your password manager.
     2. Paste it into Tempo Timers on each device. Devices merge record by record (each logged
-       session, saved workout, the library, settings), and the newest change wins.
+       session, saved workout, exercise, the library, settings), and the newest change wins.
   It syncs on open, a few seconds after each change, and when you come back to the app.
   The token is stored only on the device. "Turn off" stops syncing but keeps your data.
   Custom sound files are not synced. "Download backup" saves a file that includes them.

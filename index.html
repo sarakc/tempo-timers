@@ -111,6 +111,16 @@ select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%
 .bl{font-weight:700;font-size:18px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:440px){.bh.tm .bl{font-size:0}} /* the badge names the superset when the total chip needs the room */
 @media (max-width:400px){.bh .bl{font-size:0}} /* and on a narrow phone, where the name would be cut short */
+.bname{flex:1;min-width:0;width:0;background:none;font-family:"Space Grotesk",system-ui,sans-serif;font-weight:700;font-size:17px;padding:6px 8px}
+@media (max-width:440px){.bh.tm{flex-wrap:wrap}.bh.tm .stepper{margin-left:auto}.bh.tm .bname{order:9;flex:1 0 100%;width:auto}} /* the name gets its own line when the total chip needs the room */
+.exn .name.restn{color:var(--muted);font-weight:500}
+.exn .name.slot{font-style:italic}
+.xcard{padding:2px 16px 6px}
+.xrow{display:flex;align-items:center;gap:8px;width:100%;border:0;border-bottom:1px solid var(--line);background:none;padding:12px 0;font-size:17px;text-align:left;min-height:48px;color:var(--ink)}
+.xrow .grow{flex:1;min-width:0}
+.fhx{display:flex;align-items:center;gap:6px}.fhx .fh{flex:1}
+.plist button .sidetag{margin-left:8px;vertical-align:1px}
+.plist .anyc{font-style:italic}
 .stepper{display:flex;align-items:center;border-radius:999px;background:var(--bg2)}
 .stepper button{width:32px;height:32px;border:0;background:none;font-size:20px;line-height:1;color:var(--ink)}
 .stepper span{min-width:62px;text-align:center;font-size:14.5px;font-weight:600}
@@ -666,6 +676,7 @@ const S = {
   library: null, settings: {}, templates: [], workouts: [], lastIdx: new Map(),
   draft: null, edit: null, open: {}, openEx: new Set(), openNote: false, progEx: "", muted: !!lsGet("wt.muted"), voice: lsGet("wt.voice") === true,
   pickCat: "", pickQ: "", pickFlash: "", wq: "", wf: "", loaded: { lib: false, wk: false, tpl: false },
+  exInfo: new Map(), wv: "w", xq: "", where: lsGet("tempo.where") === "home" ? "home" : "gym",
   mode: lsGet("tempo.mode") || "workout", sounds: [], hf: "all", adv: false, lenCustom: false, cardLen: {}, fitOpen: false, openT: null, fillCats: null, fillShape: "keep", prevTab: "today", te: null, drag: null, renderPending: false, wtTxt: null
 };
 const settings = () => {
@@ -685,6 +696,7 @@ function mkBlock(names, rounds, tm) {
     exercises: names.map(n => { const x = freshExercise(typeof n === "string" ? n : { ...n, id: null }); x.sets = emptySets(rounds); return x; }) };
 }
 const lockOf = b => int(b?.lockTotal, 0) > 0 ? { lockTotal: int(b.lockTotal, 0) } : {};
+const nameOf = b => { const n = blockName(b?.name) || (/^Superset [A-Z]+$/.test(String(b?.label || "")) ? "" : blockName(b?.label)); return n ? { name: n } : {}; };
 function timingFrom(src) {
   const st = settings();
   return { restBlock: src?.restBlock ?? st.restBlock, ready: src?.ready ?? st.ready, restsOn: src?.restsOn ?? st.restsOn,
@@ -698,7 +710,7 @@ function blankDraft(mode) {
 }
 function draftFrom(src, title, planId) {
   return Object.assign({ date: S.draft?.date || todayStr(), title: title || "", mode: src.mode || "reps", planId: planId || null,
-    blocks: (src.blocks || []).map(b => Object.assign(mkBlock(b.exercises || [], b.rounds, b), lockOf(b))),
+    blocks: (src.blocks || []).map(b => Object.assign(mkBlock(b.exercises || [], b.rounds, b), lockOf(b), nameOf(b))),
     notes: "", startedAt: null, durationSec: null }, timingFrom(src));
 }
 function normDraft(d) {
@@ -717,7 +729,7 @@ function planFromObj(o, name, extra) {
     autoFit: !!o.autoFit, targetMin: num(o.targetMin) ?? DEF.targetMin, balance: o.balance || "even", ...(num(o.restScale) != null ? { restScale: num(o.restScale), balance: num(o.restScale) <= 0.8 ? "work" : num(o.restScale) >= 1.25 ? "rest" : "even" } : {}),
     restLocks: o.restLocks ? { ...o.restLocks } : {}, ...(o.warmup ? { warmup: { ...o.warmup } } : {}), ...(o.cooldown ? { cooldown: { ...o.cooldown } } : {}), restsOn: !!o.restsOn,
     restBlock: int(o.restBlock, 0), ready: int(o.ready, 0), logReps: !!o.logReps, ...(noteOf(o.note) ? { note: noteOf(o.note) } : {}),
-    blocks: o.blocks.map(b => ({ rounds: b.rounds, work: int(b.work, 0), restEx: int(b.restEx, 0), restRound: int(b.restRound, 0), exercises: b.exercises.filter(e => e.name.trim()).map(planExercise), ...lockOf(b) })),
+    blocks: o.blocks.map(b => ({ ...nameOf(b), rounds: b.rounds, work: int(b.work, 0), restEx: int(b.restEx, 0), restRound: int(b.restRound, 0), exercises: b.exercises.filter(e => exTitle(e)).map(planExercise), ...lockOf(b) })),
     updatedAt: Date.now() }, extra || {});
 }
 function objFromPlan(t) {
@@ -732,7 +744,14 @@ const stripId = t => { const c = clone(t); delete c.id; return c; };
 
 /* @testable */
 /* ---------- timer math ---------- */
-const namedEx = b => b.exercises.filter(e => e.name.trim());
+/* A line of a block plays when it has a name: an exercise, a rest step (rest: true, its own seconds) or an open slot
+   (pick: a category; it plays as "Any <category>" until it is filled). Exercises are the lines that aren't rest steps. */
+const exTitle = e => String(e?.name ?? "").trim() || (e?.pick ? "Any " + e.pick : "");
+const lines = b => b.exercises.filter(e => exTitle(e));
+const namedEx = b => b.exercises.filter(e => !e.rest && exTitle(e));
+/* Transitions in one round: between two exercises next to each other; a rest step stands in for one */
+function switches(b) { const l = lines(b); let n = 0; for (let i = 0; i < l.length - 1; i++) if (!l[i].rest && !l[i + 1].rest) n++; return n; }
+const restStepSec = b => lines(b).filter(e => e.rest).reduce((a, e) => a + Math.max(1, exWork(e, b)), 0);
 const exPin = e => { const w = int(e.work, 0); return w > 0 ? w : null; };
 const segDur = g => g ? int(g.dur, 0) : 0;
 /* Superset whose lockTotal the fit honours: fit mode, and at least one named exercise left to stretch */
@@ -741,7 +760,7 @@ const fitLocked = (b, d) => d.mode === "timer" && !!d.autoFit && int(b.lockTotal
 function exStats(b, d) {
   const ex = namedEx(b), R = b.rounds; let wu = 0, wp = 0, sides = 0;
   ex.forEach(e => { const k = exUnits(e), p = exPin(e); if (e.side) sides++; if (p == null) wu += k; else wp += k * p; });
-  return { n: ex.length, wu: R * wu, wp: R * wp, sw: R * sides * SIDE_SWITCH, nE: d.restsOn && ex.length ? R * (ex.length - 1) : 0, nR: ex.length ? R - 1 : 0 };
+  return { n: ex.length, wu: R * wu, wp: R * (wp + (ex.length ? restStepSec(b) : 0)), sw: R * sides * SIDE_SWITCH, nE: d.restsOn && ex.length ? R * switches(b) : 0, nR: ex.length ? R - 1 : 0 };
 }
 /* Spread a whole-second adjustment over a pool's auto work steps, last first, round-robin, never below 1s */
 function spreadAdj(steps, adj) {
@@ -754,7 +773,7 @@ function spreadAdj(steps, adj) {
 }
 function buildSteps(d) {
   const steps = [], fit = d.mode === "timer" && !!d.autoFit;
-  const blocks = d.blocks.map((b, bi) => ({ b, bi, ex: b.exercises.map((e, ei) => ({ e, ei })).filter(x => x.e.name.trim()) })).filter(x => x.ex.length);
+  const blocks = d.blocks.map((b, bi) => ({ b, bi, ex: b.exercises.map((e, ei) => ({ e, ei })).filter(x => exTitle(x.e)) })).filter(x => x.ex.some(y => !y.e.rest));
   if (!blocks.length) return steps;
   const seg = sub => { const g = d[sub], dur = segDur(g); if (dur > 0) steps.push({ k: "seg", sub, name: String(g.name || "").trim() || (sub === "warmup" ? "Warm-up" : "Cool-down"), dur }); };
   if (int(d.ready, 0) > 0) steps.push({ k: "ready", sub: "ready", dur: int(d.ready, 0) });
@@ -763,10 +782,12 @@ function buildSteps(d) {
     const b = B.b, locked = fitLocked(b, d), pool = locked ? b.id : "o", from = steps.length;
     for (let r = 0; r < b.rounds; r++) {
       B.ex.forEach((x, xi) => {
+        if (x.e.rest) { steps.push({ k: "rest", sub: "step", name: exTitle(x.e), dur: Math.max(1, exWork(x.e, b)), b: B.bi, r, e: x.ei, bid: b.id, eid: x.e.id }); return; }
         const w = { k: "work", dur: Math.max(1, exWork(x.e, b)), b: B.bi, r, e: x.ei, bid: b.id, eid: x.e.id, pool, auto: exPin(x.e) == null };
         if (x.e.side) steps.push({ ...w, side: 1 }, { k: "rest", sub: "side", dur: SIDE_SWITCH }, { ...w, side: 2 });
         else steps.push(w);
-        if (xi < B.ex.length - 1 && d.restsOn && int(b.restEx, 0) > 0) steps.push({ k: "rest", sub: "switch", dur: int(b.restEx, 0) });
+        const nx = B.ex[xi + 1];
+        if (nx && !nx.e.rest && d.restsOn && int(b.restEx, 0) > 0) steps.push({ k: "rest", sub: "switch", dur: int(b.restEx, 0) });
       });
       if (r < b.rounds - 1 && int(b.restRound, 0) > 0) steps.push({ k: "rest", sub: "round", dur: int(b.restRound, 0) });
     }
@@ -778,8 +799,12 @@ function buildSteps(d) {
   return steps;
 }
 const totalAll = d => buildSteps(d).reduce((a, s) => a + s.dur, 0);
-const namedCount = b => b.exercises.filter(e => e.name.trim()).length || b.exercises.length || 1;
-function blockFixed(b, d) { const n = namedCount(b), R = b.rounds; return (d.restsOn ? R * (n - 1) * int(b.restEx, 0) : 0) + (R - 1) * int(b.restRound, 0); }
+const namedCount = b => namedEx(b).length || b.exercises.length || 1;
+/* A superset's transitions, round rests and rest steps. With no exercises yet, as if each line were one. */
+function blockFixed(b, d) {
+  const R = b.rounds, named = namedEx(b).length > 0, sw = named ? switches(b) : namedCount(b) - 1;
+  return (d.restsOn ? R * sw * int(b.restEx, 0) : 0) + (R - 1) * int(b.restRound, 0) + (named ? R * restStepSec(b) : 0);
+}
 /* Superset length from its own fields, before any rounding adjustment */
 function blockRaw(b, d) {
   const ex = namedEx(b); if (!ex.length) return b.rounds * namedCount(b) * int(b.work, 0) + blockFixed(b, d);
@@ -803,7 +828,7 @@ function parseSecs(v) {
 function parseDur(v) { v = String(v).trim(); if (!v) return null; if (v.includes(":")) { const [m, s] = v.split(":"); return int(m, 0) * 60 + int(s, 0); } const n = num(v); return n == null ? null : Math.round(n * 60); }
 function counts(d) {
   let nW = 0, nE = 0, nR = 0, nB = -1;
-  d.blocks.forEach(b => { const n = namedEx(b); if (!n.length) return; nB++; nW += b.rounds * n.reduce((a, e) => a + exUnits(e), 0); if (d.restsOn) nE += b.rounds * (n.length - 1); nR += b.rounds - 1; });
+  d.blocks.forEach(b => { const n = namedEx(b); if (!n.length) return; nB++; nW += b.rounds * n.reduce((a, e) => a + exUnits(e), 0); if (d.restsOn) nE += b.rounds * switches(b); nR += b.rounds - 1; });
   return { nW, nE, nR, nB: Math.max(0, nB) };
 }
 /* Fit one pool of work and rests into B seconds at the rest ratios r.
@@ -877,26 +902,102 @@ function normExercise(e) {
   if (o.side === true) r.side = true;
   const c = typeof o.cue === "string" ? cueOf(o.cue) : ""; if (c) r.cue = c;
   const n = noteOf(o.note); if (n) r.note = n;
+  if (o.rest === true) r.rest = true;
+  const p = pickOf(o.pick); if (p && !r.rest) r.pick = p;
   return r;
 }
+const pickOf = v => typeof v === "string" ? v.trim().slice(0, 40) : "";
+const blockName = v => String(v ?? "").trim().slice(0, 40);
+/* What a superset is called: its name, else its letter */
+const blockLabel = (b, bi) => blockName(b?.name) || "Superset " + LET(bi);
 /* An exercise's note is about one session: a day started from a saved workout or from history starts without it */
 function freshExercise(e) { const r = normExercise(e); delete r.note; return r; }
 /* A logged session's exercise: trimmed numbers, reps kept whichever style, the note if any */
 function sessionExercise(e, rounds) {
-  const p = planExercise(e), r = { name: p.name, ...(p.work ? { work: p.work } : {}), ...(p.side ? { side: true } : {}),
+  const p = planExercise({ ...e, pick: "", rest: false }), r = { name: p.name, ...(p.work ? { work: p.work } : {}), ...(p.side ? { side: true } : {}),
     sets: (e.sets || []).slice(0, rounds).map(s => ({ w: String(s?.w ?? "").trim(), r: String(s?.r ?? "").trim() })) };
   const n = noteOf(e.note); if (n) r.note = n;
   return r;
 }
 /* A saved workout's exercise as a name: old saves hold plain strings, newer ones { name, work?, side? } */
-const exLabel = e => typeof e === "string" ? e : (e && e.name) || "";
+const exLabel = e => typeof e === "string" ? e : exTitle(e);
+/* A saved workout's line. A line that came from an open slot is saved as the slot again, whatever filled it today. */
 function planExercise(e) {
+  const p = !e.rest && pickOf(e.pick);
+  if (p) return { name: "", pick: p };
   const r = { name: String(e.name || "").trim() };
   const w = parseInt(e.work, 10); if (isFinite(w) && w > 0) r.work = w;
+  if (e.rest === true) { r.rest = true; return r; }
   if (e.side === true) r.side = true;
   const c = typeof e.cue === "string" ? cueOf(e.cue) : ""; if (c) r.cue = c;
   return r;
 }
+
+/* ---------- exercises: one exercise, several spellings, its details ---------- */
+/* "Armpit pumps (right)", "Pallof press (left side to anchor)" and "Bird dog, round 2" are the exercises Armpit pumps,
+   Pallof press and Bird dog: trailing brackets that name a side or say "alternate", and a trailing ", round N", ", set N"
+   or "(set N)", are dropped when a name is matched to the library or history */
+function baseName(n) {
+  let s = String(n ?? "").trim(), p;
+  do {
+    p = s;
+    s = s.replace(/\s*\((?:r|l|[^()]*\b(?:right|left|alternate|alternating)\b[^()]*)\)$/i, "").replace(/\s*(?:,\s*(?:round|set)\s+\d+|\(\s*(?:round|set)\s+\d+\s*\))$/i, "").trim();
+  } while (s !== p);
+  return s;
+}
+/* The key of an exercise's record (exercises/<key>), from its base name, so two devices adding one exercise make one record */
+const exKey = n => baseName(n).toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+/* Gym only, until an exercise's own mark says otherwise: what needs a barbell, a cable or a machine (no barbell or cable at home; a pull-up bar is) */
+const GYM_GUESS = ["cable face pulls", "cable row", "cable adductor", "lat pulldown", "underarm grip lat pulldowns", "leg press", "leg extension", "single leg extensions",
+  "leg curl", "single leg leg curl", "smith machine squats", "abductor/adductor", "barbell squat", "barbell rdls", "overhead squat", "glute kickbacks",
+  "reverse hypers hugging plate", "reverse hypers with dumbbell y"];
+const gymGuess = n => { const b = baseName(n).toLowerCase(); return GYM_GUESS.includes(b) || /^(cable|barbell|smith)\b/.test(b); };
+/* info: the exercise's record, or null */
+const isGym = (n, info) => typeof info?.gym === "boolean" ? info.gym : gymGuess(n);
+/* An exercise's record as it is stored: name, and only the details that are set */
+function exRecord(o) {
+  const r = { name: baseName(o?.name) };
+  if (typeof o?.side === "boolean") r.side = o.side;
+  if (typeof o?.gym === "boolean") r.gym = o.gym;
+  const w = parseInt(o?.work, 10); if (isFinite(w) && w > 0) r.work = Math.min(3600, w);
+  const c = cueOf(o?.cue); if (c) r.cue = c;
+  return r;
+}
+/* A line takes an exercise picked into it: the name, and its details (each side, seconds, cue) from its record. Whatever
+   the line held for another exercise goes. */
+function withDetails(e, name, info) {
+  ["work", "side", "cue", "note", "pick", "rest"].forEach(k => { delete e[k]; });
+  e.name = name;
+  if (info) {
+    const w = parseInt(info.work, 10); if (isFinite(w) && w > 0) e.work = w;
+    if (info.side === true) e.side = true;
+    const c = cueOf(info.cue); if (c) e.cue = c;
+  }
+  return e;
+}
+/* n names from pool, favouring the ones not done lately: weight(name) is 1, 2 or 4; rand() is in [0, 1) */
+function pickWeighted(pool, n, weight, rand) {
+  return pool.map(p => ({ p, k: Math.pow(rand(), 1 / (weight(p) || 1)) })).sort((a, b) => b.k - a.k).slice(0, n).map(c => c.p);
+}
+/* Fill a workout's open slots from their categories. f: { pool(category) → names, ok(name) → may be picked (not gym only
+   at Home), info(name) → its record, weight(name), rand(), all } — all re-rolls slots that are already filled.
+   Never picks an exercise the workout already has. A slot with nothing to offer stays "Any <category>". Returns how many stayed open. */
+function fillSlots(d, f) {
+  const all = d.blocks.flatMap(b => b.exercises).filter(e => !e.rest);
+  const todo = all.filter(e => pickOf(e.pick) && (f.all || !String(e.name || "").trim()));
+  const used = new Set(all.filter(e => !todo.includes(e) && String(e.name || "").trim()).map(e => exKey(e.name)));
+  let open = 0;
+  for (const e of todo) {
+    const cat = pickOf(e.pick), seen = new Set();
+    const cands = (f.pool(cat) || []).filter(n => { const k = exKey(n); if (!k || used.has(k) || seen.has(k) || !f.ok(n)) return false; seen.add(k); return true; });
+    const name = pickWeighted(cands, 1, f.weight, f.rand)[0];
+    if (!name) { ["work", "side", "cue"].forEach(k => { delete e[k]; }); e.name = ""; open++; continue; }
+    withDetails(e, name, f.info(name)); e.pick = cat; used.add(exKey(name));
+  }
+  return open;
+}
+/* The lines of a saved workout that make it what it is: block names, rounds, and each line as it would be saved */
+const planShape = blocks => JSON.stringify((blocks || []).map(b => ({ n: blockName(b.name), r: int(b.rounds, 1), x: (b.exercises || []).filter(e => exTitle(typeof e === "string" ? { name: e } : e)).map(e => planExercise(typeof e === "string" ? { name: e } : e)) })).filter(b => b.x.length));
 const stepsSig = steps => steps.map(s => s.k[0] + s.dur + (s.k === "work" ? ":" + s.bid + "." + s.eid + (s.side ? ":s" + s.side : "") : "")).join(",");
 const applyAdj = (steps, adj) => steps.map((st, i) => adj && adj[i] ? Object.assign({}, st, { dur: Math.max(1, st.dur + adj[i]) }) : st);
 function suggestWeight(sessions, step) {
@@ -960,38 +1061,119 @@ function csvSecs(v) {
 /* A cue: trimmed, at most 300 characters. A declaration, so normExercise can use it while the page is still loading. */
 function cueOf(v) { return String(v ?? "").trim().slice(0, 300); }
 function noteOf(v) { return String(v ?? "").trim().slice(0, 500); }
-/* Interval-timer CSV → workouts that play exactly as written: one pinned exercise per row, no fitting, no added rests */
+const csvHead = rows => (rows[0] || []).map(h => h.trim().toLowerCase().replace(/\s+/g, " "));
+const csvCol = head => (...names) => { for (const n of names) { const i = head.indexOf(n); if (i >= 0) return i; } return -1; };
+/* An exercises CSV has a Category column; a routines CSV doesn't */
+const isExercisesCSV = text => { const c = csvCol(csvHead(parseCSV(String(text ?? "").split(/\r?\n|\r/)[0] || ""))); return c("category") >= 0 && c("exercise", "name") >= 0; };
+/* A block's name from a CSV: "A. Fluid prep" is Fluid prep, since the timers letter blocks themselves */
+const csvBlockName = v => blockName(String(v ?? "").trim().replace(/^[A-Za-z][.)]\s+/, ""));
+/* Interval-timer CSV → saved workouts that play exactly as written: one pinned line per row, no fitting, no added rests.
+   Optional columns: Routine (one workout each), Block (named blocks), Cue, Type (Work; Prep and Rest are rest steps, and a
+   Prep that opens a routine is its get-ready countdown; Any is an open slot, its name a category) and Rounds.
+   A routine with no seconds on any row is a sets & reps workout: Rounds gives each block's sets. */
 function routinesFromCSV(text, fileName) {
-  const rows = parseCSV(text), head = (rows[0] || []).map(h => h.trim().toLowerCase().replace(/\s+/g, " "));
-  const col = (...names) => { for (const n of names) { const i = head.indexOf(n); if (i >= 0) return i; } return -1; };
+  const rows = parseCSV(text), col = csvCol(csvHead(rows));
   const cName = col("interval", "exercise", "name", "step name"), cSec = col("duration (s)", "seconds", "duration");
   if (cName < 0 || cSec < 0) return { plans: [], skipped: 0, error: "columns" };
-  const cRoutine = col("routine"), cBlock = col("block"), cCue = col("cue", "notes");
+  const cRoutine = col("routine"), cBlock = col("block"), cCue = col("cue", "notes"), cType = col("type"), cRounds = col("rounds", "sets");
   const fallback = String(fileName || "").replace(/\.csv$/i, "").replace(/^\d+[-_ .]+/, "").trim() || "Imported workout";
+  const cell = (row, c) => c >= 0 ? String(row[c] ?? "").trim() : "";
   const byName = new Map(); let skipped = 0;
   rows.slice(1).forEach(row => {
-    const name = String(row[cName] ?? "").trim(), secs = csvSecs(row[cSec]);
-    if (!name || !secs) { skipped++; return; }
-    const rname = (cRoutine >= 0 && String(row[cRoutine] ?? "").trim()) || fallback;
-    let r = byName.get(rname);
-    if (!r) byName.set(rname, r = { name: rname, blocks: [], last: null, total: 0 });
-    const blk = cBlock >= 0 ? String(row[cBlock] ?? "").trim() : "";
-    if (!r.blocks.length || blk !== r.last) r.blocks.push({ rounds: 1, work: 45, restEx: 0, restRound: 0, exercises: [] });
-    r.last = blk; r.total += secs;
-    const ex = { name, work: secs }, cue = cCue >= 0 ? cueOf(row[cCue]) : "";
-    if (cue) ex.cue = cue;
-    r.blocks[r.blocks.length - 1].exercises.push(ex);
+    const name = cell(row, cName); if (!name) { skipped++; return; }
+    const rname = cell(row, cRoutine) || fallback;
+    if (!byName.has(rname)) byName.set(rname, []);
+    byName.get(rname).push(row);
   });
-  const plans = [...byName.values()].map(r => ({ name: r.name, mode: "timer", autoFit: false, restsOn: false, ready: 0, restBlock: 0,
-    targetMin: r.total / 60, balance: "even", restLocks: {}, blocks: r.blocks }));
+  const plans = [];
+  for (const [rname, list] of byName) {
+    const timed = list.some(row => csvSecs(row[cSec]));
+    const r = { blocks: [], last: null, total: 0, ready: 0, any: false };
+    list.forEach(row => {
+      const name = cell(row, cName), secs = csvSecs(row[cSec]), type = cell(row, cType).toLowerCase() || "work";
+      const kind = type === "prep" || type === "rest" ? "rest" : type === "any" || type === "slot" ? "pick" : "work";
+      if (timed ? !secs : kind === "rest") { skipped++; return; }
+      if (kind === "rest" && type === "prep" && !r.any) { r.ready += secs; r.total += secs; r.any = true; return; } // the routine opens with it
+      r.any = true;
+      const blk = cell(row, cBlock);
+      if (!r.blocks.length || blk !== r.last) {
+        const b = timed ? { rounds: 1, work: 45, restEx: 0, restRound: 0, exercises: [] } : { rounds: 3, work: 45, restEx: 15, restRound: 60, exercises: [] };
+        const n = csvBlockName(blk); if (n) b.name = n;
+        r.blocks.push(b);
+      }
+      r.last = blk;
+      const b = r.blocks[r.blocks.length - 1];
+      if (!timed) { const R = parseInt(cell(row, cRounds), 10); if (R > 0 && !b.setRounds) { b.rounds = Math.min(10, R); b.setRounds = true; } }
+      const cue = cueOf(cell(row, cCue));
+      let ex;
+      if (kind === "pick") ex = { name: "", pick: pickOf(name) };
+      else if (kind === "rest") ex = { name, work: secs, rest: true };
+      else { ex = { name }; if (timed) ex.work = secs; if (cue) ex.cue = cue; }
+      if (timed) r.total += secs;
+      b.exercises.push(ex);
+    });
+    r.blocks.forEach(b => { delete b.setRounds; });
+    if (!r.blocks.some(b => b.exercises.some(e => !e.rest))) continue;
+    plans.push(timed
+      ? { name: rname, mode: "timer", autoFit: false, restsOn: false, ready: r.ready, restBlock: 0, targetMin: r.total / 60, balance: "even", restLocks: {}, blocks: r.blocks }
+      : { name: rname, mode: "reps", autoFit: true, restsOn: true, ready: 10, restBlock: 90, targetMin: DEF.targetMin, balance: "even", restLocks: {}, blocks: r.blocks });
+  }
   return { plans, skipped, error: plans.length ? null : "empty" };
+}
+/* Exercises CSV → { items: [{ name, category, side?, gym?, work?, cue? }] }. Columns: Exercise, Category, and optionally
+   Each side, Gym only (yes/no; blank leaves it unset), Seconds, Cue. One item per exercise, the first row wins. */
+function exercisesFromCSV(text) {
+  const rows = parseCSV(text), col = csvCol(csvHead(rows));
+  const cName = col("exercise", "name"), cCat = col("category");
+  if (cName < 0 || cCat < 0) return { items: [], skipped: 0, error: "columns" };
+  const cSide = col("each side", "side"), cGym = col("gym only", "gym"), cSec = col("seconds", "duration (s)", "duration"), cCue = col("cue", "notes");
+  const cell = (row, c) => c >= 0 ? String(row[c] ?? "").trim() : "";
+  const yes = v => /^(y|yes|true|1|x|✓)$/i.test(v), no = v => /^(n|no|false|0)$/i.test(v);
+  const items = [], keys = new Set(); let skipped = 0;
+  rows.slice(1).forEach(row => {
+    const name = baseName(cell(row, cName)), category = cell(row, cCat).slice(0, 40), k = exKey(name);
+    if (!name || !category || !k || keys.has(k)) { skipped++; return; }
+    keys.add(k);
+    const it = { name: name.slice(0, 80), category }, g = cell(row, cGym), w = csvSecs(cell(row, cSec)), c = cueOf(cell(row, cCue));
+    if (yes(cell(row, cSide))) it.side = true;
+    if (yes(g)) it.gym = true; else if (no(g)) it.gym = false;
+    if (w) it.work = w;
+    if (c) it.cue = c;
+    items.push(it);
+  });
+  return { items, skipped, error: items.length ? null : "empty" };
+}
+/* Add imported exercises: each goes into its category (made if needed) unless the library has it already, and its
+   record gains only what is still unset. lib: { categories }; recs: key → record. Returns the new library, the records
+   to write ([key, record]) and how many exercises were added. */
+function mergeExerciseImport(lib, recs, items) {
+  const L = JSON.parse(JSON.stringify(lib || { categories: [] })), writes = []; let added = 0;
+  L.categories = L.categories || [];
+  const have = new Set(L.categories.flatMap(c => (c.exercises || []).map(exKey)));
+  for (const it of items) {
+    const k = exKey(it.name); if (!k) continue;
+    if (!have.has(k)) {
+      let c = L.categories.find(x => x.name.toLowerCase() === it.category.toLowerCase());
+      if (!c) L.categories.push(c = { name: it.category, exercises: [] });
+      (c.exercises = c.exercises || []).push(it.name); have.add(k); added++;
+    }
+    const old = recs[k] || null, r = exRecord(old || { name: it.name });
+    if (!old) r.name = it.name;
+    let changed = !old;
+    if (r.side === undefined && it.side) { r.side = true; changed = true; }
+    if (r.gym === undefined && typeof it.gym === "boolean") { r.gym = it.gym; changed = true; }
+    if (!r.work && it.work) { r.work = it.work; changed = true; }
+    if (!r.cue && it.cue) { r.cue = it.cue; changed = true; }
+    if (changed && (old || r.side !== undefined || r.gym !== undefined || r.work || r.cue)) writes.push([k, r]);
+  }
+  return { lib: L, writes, added };
 }
 /* @end-testable */
 /* ---------- history index ---------- */
 function rebuildIndex() {
   const m = new Map();
   for (const w of S.workouts) for (const b of (w.blocks || [])) for (const e of (b.exercises || [])) {
-    const k = (e.name || "").trim().toLowerCase(); if (!k) continue;
+    const k = baseName(e.name).toLowerCase(); if (!k) continue;
     if (!m.has(k)) m.set(k, []);
     m.get(k).push({ date: w.date, mode: w.mode, sets: e.sets || [], name: e.name, wid: w.id, note: e.note || "" });
   }
@@ -1000,8 +1182,23 @@ function rebuildIndex() {
 /* The Weight step field's text: what was typed while it still means the saved value, so a redraw keeps "2." or "0." mid-typing */
 const wtStepText = st => S.wtTxt != null && (num(S.wtTxt) > 0 ? num(S.wtTxt) : null) === (num(st.wtStep) > 0 ? num(st.wtStep) : null) ? S.wtTxt : String(st.wtStep ?? "");
 const wtStep = () => { const st = settings(); return num(st.wtStep) > 0 ? num(st.wtStep) : (st.unit === "kg" ? 2.5 : 5); };
-const tryFor = name => { const v = S.lastIdx.get((name || "").trim().toLowerCase()); const x = v && suggestWeight(v, wtStep()); return x ? ` · try ${x}` : ""; };
-const lastFor = name => (S.lastIdx.get((name || "").trim().toLowerCase()) || [])[0] || null;
+const tryFor = name => { const v = S.lastIdx.get(baseName(name).toLowerCase()); const x = v && suggestWeight(v, wtStep()); return x ? ` · try ${x}` : ""; };
+const lastFor = name => (S.lastIdx.get(baseName(name).toLowerCase()) || [])[0] || null;
+/* An exercise's record (exercises/<key>), or null; whether it needs the gym; whether a saved workout does */
+const infoOf = name => S.exInfo.get(exKey(name)) || null;
+const gymOf = name => !!baseName(name) && isGym(name, infoOf(name));
+const planGym = t => (t.blocks || []).some(b => (b.exercises || []).some(e => typeof e === "string" ? gymOf(e) : !e.rest && !pickOf(e.pick) && gymOf(e.name)));
+/* The library's category for an exercise, by its base name */
+const catOf = name => { const k = exKey(name); return (S.library?.categories || []).find(c => (c.exercises || []).some(x => exKey(x) === k)) || null; };
+/* What Fill for me, Shuffle and open slots may pick: at Home, nothing gym only */
+const okHere = name => S.where !== "home" || !gymOf(name);
+const recency = name => { const l = lastFor(name), days = l ? (Date.now() - new Date(l.date + "T12:00").getTime()) / 864e5 : 999; return days > 13 ? 4 : days > 6 ? 2 : 1; };
+function fillOpts(all) {
+  return { all: !!all, ok: okHere, info: infoOf, weight: recency, rand: Math.random,
+    pool: cat => ((S.library?.categories || []).find(c => c.name.toLowerCase() === String(cat).toLowerCase())?.exercises || []) };
+}
+/* A saved workout as a day's workout: its open slots filled */
+function dayFrom(tp) { const nd = draftFrom(tp, tp.name, tp.id); fillSlots(nd, fillOpts(false)); return nd; }
 function fmtSets(sets, mode, unit) {
   const items = (sets || []).filter(s => String(s.w || "").trim() || String(s.r || "").trim()).map(s => {
     const w = String(s.w || "").trim(), r = String(s.r || "").trim();
@@ -1045,7 +1242,7 @@ function saveDraftSoon() {
   lsSet("wt.draft", Object.assign({}, S.draft, { updatedAt: Date.now() }));
 }
 function saveEditSoon() {
-  if (!S.edit) return; const { id, obj } = S.edit; clearTimeout(editT); setSync("Editing…");
+  if (!S.edit) return; S.edit.fresh = false; const { id, obj } = S.edit; // a new workout is saved at its first change clearTimeout(editT); setSync("Editing…");
   editT = setTimeout(() => { const base = tplById(id) || {}; writeDoc("templates/" + id, planFromObj(obj, obj.name, { order: base.order ?? Date.now(), lastUsed: base.lastUsed || null })); }, 700);
 }
 function saveSettingsSoon() { clearTimeout(setT); setT = setTimeout(() => writeDoc("settings/main", S.settings), 700); }
@@ -1237,6 +1434,9 @@ async function init() {
     S.templates = q.docs.map(d => Object.assign({ id: d.id }, d.data())).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || String(a.name).localeCompare(b.name));
     S.loaded.tpl = true; softRender();
   });
+  db.collection("exercises").onSnapshot(q => {
+    S.exInfo = new Map(q.docs.map(d => { const r = d.data(); return [d.id, r && typeof r === "object" ? r : {}]; })); softRender();
+  });
   db.collection("workouts").onSnapshot(q => {
     S.workouts = q.docs.map(d => Object.assign({ id: d.id }, d.data())).sort((a, b) => String(b.date).localeCompare(String(a.date)) || (b.createdAt || 0) - (a.createdAt || 0));
     rebuildIndex(); S.loaded.wk = true; softRender();
@@ -1262,7 +1462,7 @@ function render() {
   $("#folders").innerHTML = folderList().map(f => `<option value="${esc(f)}">`).join("");
   const a = document.activeElement, k = a && a.dataset ? a.dataset.k : null;
   let ss = null, se = null; try { ss = a.selectionStart; se = a.selectionEnd; } catch {}
-  const v = { today: viewTodayAny, compose: () => viewBuilder(S.draft, { compose: true }), edit: () => viewBuilder(S.edit.obj), plans: viewPlans, history: viewHistory, settings: () => viewSettings() + viewLibrary() }[S.tab] || (() => viewBuilder(S.draft));
+  const v = { today: viewTodayAny, compose: () => viewBuilder(S.draft, { compose: true }), edit: () => viewBuilder(S.edit.obj), plans: viewPlans, history: viewHistory, settings: viewSettings }[S.tab] || (() => viewBuilder(S.draft));
   $("#main").innerHTML = v();
   if (k) { const n = document.querySelector(`[data-k="${CSS.escape(k)}"]`); if (n) { n.focus({ preventScroll: true }); try { if (ss != null) n.setSelectionRange(ss, se); } catch {} } }
   renderRest(); renderBar(); syncUI(); tlSync();
@@ -1317,14 +1517,14 @@ function restLine(o) {
   return [ph(`<b>${sx(b.work)}</b> work`), o.restsOn ? ph(`${restChip(o, "ex")} switch`) : "", ph(`${restChip(o, "rd")} between rounds`), counts(o).nB ? ph(`${restChip(o, "bl")} between supersets`) : ""].filter(Boolean).join(" · ");
 }
 function blockSum(b, o) {
-  if (!b.exercises.some(e => e.name.trim())) return "Add exercises to this superset";
+  if (!namedEx(b).length) return "Add exercises to this superset";
   return `<b>${fmt(blockTotal(b, o))}</b> for this superset`;
 }
 /* Which timeline steps does the selection cover: the exercise (every round), the rest type, or the segment */
 const REST_SUB = { switch: "ex", round: "rd", block: "bl" };
 function tlMatch(sel, s) {
   if (!sel) return false;
-  if (sel.t === "ex") return s.k === "work" && s.b === sel.b && s.e === sel.e;
+  if (sel.t === "ex") return (s.k === "work" || s.sub === "step") && s.b === sel.b && s.e === sel.e;
   if (sel.t === "rest") return s.k === "rest" && REST_SUB[s.sub] === sel.k;
   return sel.t === "seg" && s.k === "seg" && s.sub === sel.which;
 }
@@ -1361,7 +1561,7 @@ function tlPick(x) {
   [...tl.children].forEach((n, i) => { const r = n.getBoundingClientRect(), d = x < r.left ? r.left - x : x > r.right ? x - r.right : 0; if (d < bd) { bd = d; best = i; } });
   const s = st[best]; if (!s) return;
   let sel = null;
-  if (s.k === "work") sel = { t: "ex", b: s.b, e: s.e };
+  if (s.k === "work" || s.sub === "step") sel = { t: "ex", b: s.b, e: s.e };
   else if (s.k === "rest" && REST_SUB[s.sub]) sel = { t: "rest", k: REST_SUB[s.sub] };
   else if (s.k === "seg") sel = { t: "seg", which: s.sub };
   if (!sel) return;
@@ -1536,7 +1736,7 @@ function viewBuilder(o, opt) {
   o.blocks.forEach((b, bi) => {
     const R = b.rounds, L = LET(bi);
     h += `<div class="card" data-sb="${bi}">
-      <div class="bh${timer && namedEx(b).length ? " tm" : ""}"><div class="badge" data-drag="blk" data-b="${bi}">${L}</div><div class="bl">Superset ${L}</div>
+      <div class="bh${timer && namedEx(b).length ? " tm" : ""}"><div class="badge" data-drag="blk" data-b="${bi}">${L}</div><input class="in grow bname" data-bname="${bi}" data-k="bn${bi}" value="${esc(b.name || "")}" maxlength="40" placeholder="Superset ${L}" aria-label="Superset ${L} name">
         <div class="stepper"><button data-act="rounds" data-b="${bi}" data-d="-1" aria-label="Fewer rounds">−</button><span>${R} round${R > 1 ? "s" : ""}</span><button data-act="rounds" data-b="${bi}" data-d="1" aria-label="More rounds">+</button></div>
         ${timer && namedEx(b).length ? blkChip(o, bi) : ""}
         <button class="icon" data-act="rm-block" data-b="${bi}" aria-label="Remove superset">${IC.trash}</button></div>`;
@@ -1549,12 +1749,16 @@ function viewBuilder(o, opt) {
         <label>Block time (m:ss)<input class="in" inputmode="decimal" data-blk="${bi},total" data-k="bt${bi}" id="bt${bi}" value="${fmt(blockTotal(b, o))}"></label>
       </div>`;
     }
+    let no = 0;
     b.exercises.forEach((ex, ei) => {
-      const last = showGrid && ex.name ? lastFor(ex.name) : null, open = showGrid && !!ex.name.trim() && S.openEx.has(ex.id);
-      h += `<div class="ex"><div class="exn"><span class="grip" data-drag="ex" data-b="${bi}" data-e="${ei}" aria-hidden="true">⋮⋮</span><span class="order">${L}${ei + 1}</span>
-        <button class="name ${ex.name ? "" : "empty"}" data-act="pick" data-b="${bi}" data-e="${ei}">${ex.name ? esc(ex.name) : "+ Choose exercise"}</button>
-        ${ex.side ? `<span class="sidetag">each side</span>` : ""}${timer && ex.name.trim() ? exChip(o, bi, ei) : ""}
-        ${showGrid && ex.name.trim() ? `<button class="icon exchev" data-act="ex-open" data-id="${esc(ex.id)}" aria-expanded="${open}" aria-label="${esc(ex.name)} details">${IC.chev}</button>` : ""}
+      const nm = ex.name.trim(), title = exTitle(ex), rest = !!ex.rest, slot = !rest && !nm && !!ex.pick, logs = showGrid && !rest && !!nm;
+      const last = logs ? lastFor(ex.name) : null, open = logs && S.openEx.has(ex.id);
+      if (!rest) no++;
+      h += `<div class="ex"><div class="exn"><span class="grip" data-drag="ex" data-b="${bi}" data-e="${ei}" aria-hidden="true">⋮⋮</span><span class="order">${rest ? "" : L + no}</span>
+        ${rest ? `<button class="name restn" data-act="te-open" data-te="${teAttr({ t: "ex", b: bi, e: ei })}">${esc(title)}</button><span class="sidetag">rest</span>`
+          : `<button class="name ${slot ? "slot" : title ? "" : "empty"}" data-act="pick" data-b="${bi}" data-e="${ei}">${title ? esc(title) : "+ Choose exercise"}</button>`}
+        ${ex.side ? `<span class="sidetag">each side</span>` : ""}${timer && title ? exChip(o, bi, ei) : ""}
+        ${logs ? `<button class="icon exchev" data-act="ex-open" data-id="${esc(ex.id)}" aria-expanded="${open}" aria-label="${esc(ex.name)} details">${IC.chev}</button>` : ""}
         <button class="icon" data-act="rm-ex" data-b="${bi}" data-e="${ei}" aria-label="Remove exercise">✕</button></div>${ex.cue ? `<div class="excue">${esc(ex.cue)}</div>` : ""}`;
       if (showGrid && !open) { const sum = fmtSets(ex.sets.slice(0, R), o.mode, unit); if (sum) h += `<div class="exsum">${esc(sum)}</div>`; if (ex.note && ex.note.trim()) h += `<div class="exsum note">${esc(ex.note)}</div>`; }
       if (open) {
@@ -1585,7 +1789,7 @@ function viewBuilder(o, opt) {
   } else {
     h += `<div class="card">
       ${S.openNote || (o.notes || "").trim() ? `<label class="fld"><span>Notes</span><textarea class="in" rows="2" data-snote data-k="notes" placeholder="How did it feel?">${esc(o.notes)}</textarea></label>` : `<button class="link addnote" style="margin:0 0 6px" data-act="note-open">+ Add a note</button>`}
-      <div class="acts"><button class="btn" data-act="save-tpl">Save as workout</button><button class="btn ghost" data-act="clear">Clear</button></div>
+      <div class="acts">${!compose && planDiff(o) ? `<button class="btn" data-act="plan-quick">${updLabel(planDiff(o))}</button>` : `<button class="btn" data-act="save-tpl">Save as workout</button>`}<button class="btn ghost" data-act="clear">Clear</button></div>
       <button class="btn primary big" data-act="finish">${IC.cs}Finish & log workout</button>
     </div>`;
   }
@@ -1594,7 +1798,7 @@ function viewBuilder(o, opt) {
 
 function viewToday() {
   const o = S.draft, fit = !!o.autoFit, tm = num(o.targetMin) || DEF.targetMin, q = quickList();
-  const named = o.blocks.map((b, bi) => ({ b, bi, names: b.exercises.map(e => e.name.trim()).filter(Boolean) })).filter(x => x.names.length);
+  const named = o.blocks.map((b, bi) => ({ b, bi, names: namedEx(b).map(exTitle) })).filter(x => x.names.length);
   const nEx = named.reduce((a, x) => a + x.names.length, 0), rs = [...new Set(named.map(x => x.b.rounds))];
   const tot = totalAll(o), r = resumeOK(o);
   let h = `<div class="tday mode-workout">${todayHead()}`;
@@ -1616,7 +1820,7 @@ function viewToday() {
   else if (r) { h += `<button class="bigstart" data-act="start">${IC.play}<span class="grow" style="text-align:left">Resume</span><span class="num">${fmt(r.left)} left</span></button>`; sub.push(`<button class="link" data-act="restart">Restart from the top</button>`); }
   else if (o.durationSec) { h += `<button class="bigstart" data-act="finish">${IC.check}<span class="grow" style="text-align:left">Log workout</span><span class="num">${fmt(o.durationSec)}</span></button>`; sub.push(`<button class="link" data-act="compose">Review weights & notes</button>`, `<button class="link" data-act="restart">Go again</button>`); }
   else h += `<button class="bigstart" data-act="start">${IC.play}<span class="grow" style="text-align:left">Start</span><span class="num" id="st-t">${fmt(tot)}</span></button>`;
-  if (nEx) sub.push(`<button class="link" data-act="save-tpl">Save as workout</button>`, `<button class="link" data-act="blank">Start fresh</button>`);
+  if (nEx) { const up = planDiff(o); sub.push(up ? `<button class="link" data-act="plan-quick">${updLabel(up)}</button>` : `<button class="link" data-act="save-tpl">Save as workout</button>`, `<button class="link" data-act="blank">Start fresh</button>`); }
   sub.push(`<button class="link" data-act="snd-mode" data-m="workout">Sounds</button>`);
   h += `<div class="sublinks">${sub.join("")}</div>`;
   return h + `</div>`;
@@ -1715,32 +1919,88 @@ function planCard(t) {
   const blocks = t.blocks || [], timer = t.mode === "timer", open = S.openT === t.id, id = esc(t.id);
   const { opts, def } = timer ? planLens(t) : { opts: [], def: "" }, ch = timer ? (S.cardLen[t.id] ?? def) : "";
   const len = timer ? (ch ? `${esc(ch)} min` : fmt(totalAll(objFromPlan(t)))) : "";
-  const meta = [timer ? "Timer" : "Reps", len, t.lastUsed ? "last done " + esc(fmtDate(t.lastUsed)) : "not done yet"].filter(Boolean).map(x => `<span class="nw">${x}</span>`).join(" · ");
+  const meta = [timer ? "Timer" : "Reps", len, planGym(t) ? "Gym" : "", t.lastUsed ? "last done " + esc(fmtDate(t.lastUsed)) : "not done yet"].filter(Boolean).map(x => `<span class="nw">${x}</span>`).join(" · ");
   const go = timer ? `<button class="btn accent pgo" data-act="start-t" data-id="${id}">${IC.ps}Start</button>` : `<button class="btn accent pgo" data-act="load-t" data-id="${id}">${IC.ps}Use</button>`;
   let h = `<div class="card plan"><div class="ptop"><button class="phd grow" data-act="px" data-id="${id}" aria-expanded="${open}"><span class="pname">${t.starred ? `<span class="pstar" aria-label="Favorite">★</span> ` : ""}${esc(t.name)}</span><span class="pmeta">${meta}</span></button>${go}</div>`;
   if (open) {
-    const exs = blocks.map((b, i) => `<b>${LET(i)}</b> ` + esc((b.exercises || []).map(exLabel).join(", "))).join(" &nbsp;·&nbsp; ");
+    const exs = blocks.map((b, i) => `<b>${LET(i)}</b> ` + esc((b.exercises || []).filter(e => !e.rest).map(exLabel).join(", "))).join(" &nbsp;·&nbsp; ");
     const fav = `<button class="btn" data-act="star-t" data-id="${id}" aria-pressed="${!!t.starred}">${t.starred ? "★" : "☆"} Favorite</button>`;
     h += `<div class="pex">${exs || "No exercises yet"}</div>`;
     if (timer) h += `<div class="clens">${opts.map(o => `<button data-act="clen" data-id="${id}" data-v="${o.v}" class="${o.v === ch ? "on" : ""}">${esc(o.label)}</button>`).join("")}<span class="small muted" style="align-self:center">min</span></div>`;
-    h += `<div class="pacts">${timer ? `<button class="btn" data-act="load-t" data-id="${id}">Load</button>` : ""}<button class="btn" data-act="edit-t" data-id="${id}">Edit</button>${timer ? "" : `<button class="btn" data-act="dup-t" data-id="${id}">Duplicate</button>`}${fav}</div>`;
+    h += `<div class="pacts">${timer ? `<button class="btn" data-act="load-t" data-id="${id}">Load</button>` : ""}<button class="btn" data-act="edit-t" data-id="${id}">Edit</button><button class="btn" data-act="dup-t" data-id="${id}">Duplicate</button>${fav}</div>`;
   }
   return h + `</div>`;
 }
+const wvSwitch = () => `<div class="wstyle" role="group" aria-label="Show" style="justify-content:flex-start;margin:-6px 0 8px"><button data-act="wv" data-v="w" class="${S.wv !== "x" ? "on" : ""}">Workouts</button><button data-act="wv" data-v="x" class="${S.wv === "x" ? "on" : ""}">Exercises</button></div>`;
 function viewPlans() {
+  if (S.wv === "x") return viewExercises();
   const q = S.wq.trim().toLowerCase(), f = S.wf, folders = folderList();
   const more = `<div class="sublinks"><button class="link" data-act="import">Import workouts</button></div>`; // seldom used, so it stays out of the head
-  let h = `<div class="tday">${pageHead("Workouts", "", `<button class="btn primary sm" data-act="new-t">${IC.plusS}New</button>`)}</div>
+  let h = `<div class="tday">${pageHead("Workouts", "", `<button class="btn primary sm" data-act="new-t">${IC.plusS}New</button>`)}</div>${wvSwitch()}
     <input class="in search" id="wq" data-k="wq" type="search" placeholder="Search workouts or exercises" value="${esc(S.wq)}">
-    <div class="fchips"><button data-act="wf" data-f="" class="${!f ? "on" : ""}">All</button><button data-act="wf" data-f="★" class="${f === "★" ? "on" : ""}">★ Favorites</button>${folders.map(x => `<button data-act="wf" data-f="${esc(x)}" class="${f === x ? "on" : ""}">${esc(x)}</button>`).join("")}</div>`;
+    <div class="fchips"><button data-act="wf" data-f="" class="${!f ? "on" : ""}">All</button><button data-act="wf" data-f="★" class="${f === "★" ? "on" : ""}">★ Favorites</button><button data-act="wf" data-f="⌂" class="${f === "⌂" ? "on" : ""}">Home</button>${folders.map(x => `<button data-act="wf" data-f="${esc(x)}" class="${f === x ? "on" : ""}">${esc(x)}</button>`).join("")}</div>`;
   if (!S.templates.length) return h + `<div class="card empty">${S.dbState === "on" && !S.loaded.tpl ? "Loading…" : `<div class="etitle">No saved workouts yet</div><div style="margin-top:14px"><button class="btn primary" data-act="new-t">${IC.plusS}New workout</button></div>`}</div>` + more;
   let list = S.templates.filter(t => !q || (t.name + " " + (t.folder || "") + " " + (t.blocks || []).map(b => (b.exercises || []).map(exLabel).join(" ")).join(" ")).toLowerCase().includes(q));
-  if (f === "★") list = list.filter(t => t.starred); else if (f) list = list.filter(t => (t.folder || "").trim() === f);
+  if (f === "★") list = list.filter(t => t.starred); else if (f === "⌂") list = list.filter(t => !planGym(t)); else if (f) list = list.filter(t => (t.folder || "").trim() === f);
   if (!list.length) return h + `<div class="card empty">No workouts match.</div>`;
   if (f || q) return h + list.map(planCard).join("") + more;
   for (const fo of folders) { const items = list.filter(t => (t.folder || "").trim() === fo); if (items.length) h += `<div class="fh">${esc(fo)} · ${items.length}</div>` + items.map(planCard).join(""); }
   const loose = list.filter(t => !(t.folder || "").trim()); if (loose.length) h += `<div class="fh">${folders.length ? "No folder" : "Workouts"} · ${loose.length}</div>` + loose.map(planCard).join("");
   return h + more;
+}
+
+/* Exercises: the library by category, each exercise's marks, its sheet on a tap */
+const exTags = n => (infoOf(n)?.side === true ? `<span class="sidetag">each side</span>` : "") + (gymOf(n) ? `<span class="sidetag">gym</span>` : "");
+function viewExercises() {
+  const q = S.xq.trim().toLowerCase(), cats = S.library?.categories || [];
+  let h = `<div class="tday">${pageHead("Workouts")}</div>${wvSwitch()}
+    <input class="in search" id="xq" data-k="xq" type="search" placeholder="Search exercises" value="${esc(S.xq)}">`;
+  if (!cats.length) h += `<div class="card empty">${S.loaded.lib || S.dbState === "off" ? `<div class="etitle">No exercises yet</div>` : "Loading…"}</div>`;
+  let hits = 0;
+  cats.forEach((c, ci) => {
+    const all = c.exercises || [], list = all.map((n, xi) => ({ n, xi })).filter(x => !q || x.n.toLowerCase().includes(q));
+    if (q && !list.length) return;
+    hits += list.length;
+    h += `<div class="fhx"><div class="fh">${esc(c.name)} · ${all.length}</div>${q ? "" : `<button class="icon" data-act="del-cat" data-c="${ci}" aria-label="Delete ${esc(c.name)}">${IC.trash}</button>`}</div>
+      <div class="card xcard">${list.map(x => `<button class="xrow" data-act="xopen" data-c="${ci}" data-x="${x.xi}"><span class="grow">${esc(x.n)}</span>${exTags(x.n)}</button>`).join("")}
+      ${q ? "" : `<form class="addrow" data-form="add-lib" data-c="${ci}" style="margin:10px 0 6px"><input class="in" name="v" placeholder="Add to ${esc(c.name)}…" data-k="al${ci}"><button class="btn sm">Add</button></form>`}</div>`;
+  });
+  if (q && !hits) h += `<div class="card empty">No exercises match.</div>`;
+  if (!q) h += `<form class="addrow" data-form="add-cat" style="margin-top:16px"><input class="in" name="v" placeholder="New category name…" data-k="acat"><button class="btn sm">Add category</button></form>`;
+  return h + `<div class="sublinks"><button class="link" data-act="import">Import exercises</button></div>`;
+}
+function openExSheet(name) { S.xs = { name }; openSheet(name, `<div id="xsb"></div>`, { xs: true }); renderExSheet(); }
+function renderExSheet() {
+  const box = $("#xsb"), n = S.xs?.name; if (!box || !n) return;
+  const info = infoOf(n) || {}, c = catOf(n), last = lastFor(n);
+  box.innerHTML = `<label class="fld"><span>Category</span><select class="in" data-xcat>${(S.library?.categories || []).map(x => `<option value="${esc(x.name)}" ${x === c ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
+    <label class="tog"><input type="checkbox" data-xset="side" ${info.side === true ? "checked" : ""}> Each side</label>
+    <label class="tog"><input type="checkbox" data-xset="gym" ${gymOf(n) ? "checked" : ""}> Gym only</label>
+    <label class="fld" style="margin-top:8px"><span>Seconds</span><input class="in" inputmode="numeric" data-xwork data-k="xwork" value="${esc(info.work || "")}"></label>
+    <label class="fld"><span>Cue</span><textarea class="in" rows="3" maxlength="300" data-xcue data-k="xcue">${esc(info.cue || "")}</textarea></label>
+    <div class="hl" style="margin-top:10px"><span>Last done</span><span>${last ? esc(fmtDate(last.date)) : "not yet"}</span></div>
+    <div class="acts" style="margin-top:14px"><button class="btn danger" data-act="xdel">Remove</button></div>`;
+}
+/* Change an exercise's record; typing waits a moment before it is saved */
+let xT = null;
+function setExInfo(name, patch, later) {
+  const k = exKey(name); if (!k) return;
+  const rec = exRecord(Object.assign({ name }, infoOf(name) || {}, patch, { name: baseName(infoOf(name)?.name || name) }));
+  S.exInfo.set(k, rec);
+  clearTimeout(xT);
+  if (later) xT = setTimeout(() => writeDoc("exercises/" + k, rec), 600); else writeDoc("exercises/" + k, rec);
+}
+function moveExCat(name, to) {
+  const L = libCopy(), k = exKey(name), dst = L.categories.find(c => c.name === to); if (!dst) return;
+  let spelled = name;
+  L.categories.forEach(c => { const i = (c.exercises || []).findIndex(x => exKey(x) === k); if (i >= 0) { spelled = c.exercises[i]; c.exercises.splice(i, 1); } });
+  (dst.exercises = dst.exercises || []).push(spelled); setLibrary(L);
+}
+function removeEx(name) {
+  const L = libCopy(), k = exKey(name);
+  L.categories.forEach(c => { c.exercises = (c.exercises || []).filter(x => exKey(x) !== k); });
+  setLibrary(L); clearTimeout(xT);
+  if (S.exInfo.has(k)) { S.exInfo.delete(k); writeDoc("exercises/" + k, null); }
 }
 
 /* @testable */
@@ -1841,19 +2101,6 @@ function chart(sess) {
     ${pts.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.v)}" r="7" fill="var(--accent)"/>`).join("")}</svg>`;
 }
 
-function viewLibrary() {
-  let h = `<div class="card">`;
-  const cats = S.library?.categories || [];
-  if (!cats.length) h += `<div class="small muted" style="margin-bottom:10px">${S.loaded.lib || S.dbState === "off" ? "No exercises yet. Add a category below." : "Loading…"}</div>`;
-  cats.forEach((c, ci) => {
-    h += `<div style="display:flex;align-items:center;margin-top:6px"><b class="grow">${esc(c.name)} <span class="small muted">${(c.exercises || []).length}</span></b><button class="icon" data-act="del-cat" data-c="${ci}" aria-label="Delete category">${IC.trash}</button></div>
-      <div class="chips">${(c.exercises || []).map((e, xi) => `<span class="chip">${esc(e)}<button data-act="del-lib" data-c="${ci}" data-x="${xi}" aria-label="Remove ${esc(e)}">✕</button></span>`).join("")}</div>
-      <form class="addrow" data-form="add-lib" data-c="${ci}"><input class="in" name="v" placeholder="Add to ${esc(c.name)}…" data-k="al${ci}"><button class="btn sm">Add</button></form>`;
-  });
-  h += `<form class="addrow" data-form="add-cat" style="margin-top:16px"><input class="in" name="v" placeholder="New category name…" data-k="acat"><button class="btn sm">Add category</button></form></div>`;
-  return h;
-}
-
 function viewSettings() {
   const st = settings();
   const tg = (k, label, on) => `<label class="tog"><input type="checkbox" data-setting="${k}" ${on ? "checked" : ""}> ${label}</label>`;
@@ -1892,8 +2139,6 @@ function viewSettings() {
     ${S.voice ? togRow("Say “3, 2, 1” out loud <span class='small muted' style='display:block;font-weight:400'>Instead of beeping</span>", "count321") : ""}
     ${togRow("Keep sounds playing when locked (experimental)", "bgAudio")}
   </div>
-  <div class="shh">Exercise library</div>
-  ${viewLibrary()}
   <div class="shh">Install</div>
   <div class="card"><div class="small" style="line-height:1.6"><b>iPhone:</b> open Tempo Timers in Safari, tap Share, then “Add to Home Screen”.<br><b>Android:</b> open it in Chrome, tap ⋮, then “Install app”.<br><b>Mac or PC:</b> in Chrome or Edge, click the install icon in the address bar.</div></div>`;
 }
@@ -1919,7 +2164,7 @@ async function connectSync(btn) {
 /* ---------- sheet ---------- */
 let sheetCtx = null;
 function openSheet(title, html, ctx) { sheetCtx = ctx || null; $("#sheet-t").textContent = title; $("#sheet-b").innerHTML = html; $("#sheet").classList.add("open"); }
-function closeSheet() { $("#sheet").classList.remove("open"); sheetCtx = null; S.te = null; }
+function closeSheet() { $("#sheet").classList.remove("open"); sheetCtx = null; S.te = null; S.xs = null; }
 function confirmSheetKeep(text, fn) {
   const ctx = sheetCtx;
   $("#sndb").insertAdjacentHTML("afterbegin", `<div class="mnote" id="sconf" style="margin:0 0 12px">${esc(text)}<div class="acts" style="margin-top:10px"><button class="btn sm" data-act="sconf-no">Cancel</button><button class="btn sm danger" data-act="sconf-yes">Delete</button></div></div>`);
@@ -1929,21 +2174,21 @@ function confirmSheet(text, okLabel, fn, danger) {
   openSheet("Are you sure?", `<p style="margin:4px 0 16px">${esc(text)}</p><div class="acts"><button class="btn" data-act="close-sheet">Cancel</button><button class="btn ${danger ? "accent" : "primary"}" data-act="sheet-ok">${esc(okLabel)}</button></div>`, { ok: fn });
 }
 function nextEmpty(o, b, e) {
-  const list = []; o.blocks.forEach((B, bi) => B.exercises.forEach((x, xi) => { if (!x.name.trim()) list.push([bi, xi]); }));
+  const list = []; o.blocks.forEach((B, bi) => B.exercises.forEach((x, xi) => { if (!exTitle(x)) list.push([bi, xi]); }));
   if (!list.length) return null;
   return list.find(([bi, xi]) => bi > b || (bi === b && xi > e)) || list[0];
 }
 function openPicker(bi, ei) {
   const o = cur(), replace = !!o.blocks[bi]?.exercises[ei]?.name;
   S.pickQ = ""; S.pickFlash = "";
-  openSheet("Choose exercises", `<div class="ptarget" id="ptarget"></div><input class="in" id="pq" placeholder="Search or type a new exercise…" autocomplete="off"><div class="cats" id="pcats"></div><div class="plist" id="plist"></div><div style="padding:16px 0 4px"><button class="link" data-act="tab" data-tab="settings">Manage your exercise library</button></div>`, { pick: [bi, ei], replace });
+  openSheet("Choose exercises", `<div class="ptarget" id="ptarget"></div><input class="in" id="pq" placeholder="Search or type a new exercise…" autocomplete="off"><div class="cats" id="pcats"></div><div class="plist" id="plist"></div><div style="padding:16px 0 4px"><button class="link" data-act="lib-open">Manage your exercise library</button></div>`, { pick: [bi, ei], replace });
   renderPicker(); setTimeout(() => { const q = $("#pq"); if (q && window.matchMedia("(hover:hover)").matches) q.focus(); }, 50);
 }
 function renderTarget() {
   const o = cur(), [b, e] = sheetCtx.pick, L = LET(b);
   const isNew = b >= o.blocks.length, append = !isNew && e >= o.blocks[b].exercises.length;
   const lab = isNew ? `Starting Superset ${L}` : sheetCtx.replace ? `Swap ${L}${e + 1}` : append ? `Adding ${L}${e + 1} to Superset ${L}` : `Choosing ${L}${e + 1}`;
-  const canNew = !sheetCtx.replace && !isNew && o.blocks[b].exercises.some(x => x.name.trim());
+  const canNew = !sheetCtx.replace && !isNew && namedEx(o.blocks[b]).length > 0;
   $("#ptarget").innerHTML = `<div class="grow"><div class="pt1">${esc(lab)}</div>${S.pickFlash ? `<div class="ok">${esc(S.pickFlash)}</div>` : ""}</div>` +
     (canNew ? `<button class="btn sm" data-act="pick-newblock">New superset</button>` : "") + `<button class="btn sm primary" data-act="close-sheet">Done</button>`;
 }
@@ -1951,27 +2196,38 @@ function renderPicker() {
   if (sheetCtx?.pick) renderTarget();
   const cats = S.library?.categories || [], q = S.pickQ.trim().toLowerCase();
   const hist = [...S.lastIdx.values()].map(v => v[0].name);
-  const used = new Set(cur().blocks.flatMap(b => b.exercises.map(e => e.name.trim().toLowerCase()).filter(Boolean)));
+  const used = new Set(cur().blocks.flatMap(b => b.exercises.filter(e => !e.rest && e.name.trim()).map(e => exKey(e.name))));
   $("#pcats").innerHTML = [`<button data-act="pcat" data-c="" class="${!S.pickCat ? "on" : ""}">All</button>`].concat(cats.map(c => `<button data-act="pcat" data-c="${esc(c.name)}" class="${S.pickCat === c.name ? "on" : ""}">${esc(c.name)}</button>`)).join("");
   let h = "";
-  const item = n => `<button data-act="pick-name" data-n="${esc(n)}" class="${used.has(n.toLowerCase()) ? "used" : ""}">${esc(n)}</button>`;
+  const item = n => `<button data-act="pick-name" data-n="${esc(n)}" class="${used.has(exKey(n)) ? "used" : ""}">${esc(n)}${gymOf(n) ? `<span class="sidetag">gym</span>` : ""}</button>`;
+  // a saved workout can leave a line open for any exercise of a category, filled each time it is loaded
+  const any = c => isPlan(cur()) && !sheetCtx?.replace ? `<button class="anyc" data-act="pick-any" data-c="${esc(c.name)}">Any ${esc(c.name)}</button>` : "";
   if (q) {
-    const all = new Map(); cats.forEach(c => (c.exercises || []).forEach(e => all.set(e.toLowerCase(), e))); hist.forEach(e => all.has(e.toLowerCase()) || all.set(e.toLowerCase(), e));
+    const all = new Map(); cats.forEach(c => (c.exercises || []).forEach(e => all.set(exKey(e), e))); hist.forEach(e => all.has(exKey(e)) || all.set(exKey(e), e));
     const hits = [...all.values()].filter(e => e.toLowerCase().includes(q)).sort();
-    if (!all.has(q)) h += `<button class="custom" data-act="pick-name" data-n="${esc(S.pickQ.trim())}">+ Use “${esc(S.pickQ.trim())}”</button>`;
+    if (!all.has(exKey(q))) h += `<button class="custom" data-act="pick-name" data-n="${esc(S.pickQ.trim())}">+ Use “${esc(S.pickQ.trim())}”</button>`;
     h += hits.map(item).join("");
   } else {
-    for (const c of cats) { if (S.pickCat && c.name !== S.pickCat) continue; h += `<h5>${esc(c.name)}</h5>` + (c.exercises || []).map(item).join(""); }
-    if (!S.pickCat) { const extra = hist.filter(n => !cats.some(c => (c.exercises || []).some(e => e.toLowerCase() === n.toLowerCase()))); if (extra.length) h += `<h5>From your history</h5>` + extra.map(item).join(""); }
+    for (const c of cats) { if (S.pickCat && c.name !== S.pickCat) continue; h += `<h5>${esc(c.name)}</h5>` + any(c) + (c.exercises || []).map(item).join(""); }
+    if (!S.pickCat) { const lib = new Set(cats.flatMap(c => (c.exercises || []).map(exKey))), extra = hist.filter(n => !lib.has(exKey(n))); if (extra.length) h += `<h5>From your history</h5>` + extra.map(item).join(""); }
     if (!h) h = "";
   }
   $("#plist").innerHTML = h;
+}
+function pickAny(cat) {
+  const o = cur(); let [b, x] = sheetCtx.pick;
+  if (b >= o.blocks.length) { const lb = o.blocks[o.blocks.length - 1]; o.blocks.push(mkBlock([], lb?.rounds, lb)); b = o.blocks.length - 1; x = 0; }
+  const B = o.blocks[b], e = x >= B.exercises.length ? (B.exercises.push({ ...normExercise(""), sets: emptySets(B.rounds) }), B.exercises[B.exercises.length - 1]) : B.exercises[x];
+  withDetails(e, "", null); e.pick = pickOf(cat);
+  touch(o); render(); closeSheet();
 }
 function pickName(n) {
   const o = cur(); let [b, x] = sheetCtx.pick;
   if (b >= o.blocks.length) { const lb = o.blocks[o.blocks.length - 1]; o.blocks.push(mkBlock([], lb?.rounds, lb)); b = o.blocks.length - 1; x = 0; }
   const B = o.blocks[b];
-  if (x >= B.exercises.length) { B.exercises.push({ ...normExercise(n), sets: emptySets(B.rounds) }); x = B.exercises.length - 1; } else { if (B.exercises[x].name !== n) { delete B.exercises[x].cue; delete B.exercises[x].note; } B.exercises[x].name = n; } // a different exercise: its cue no longer applies
+  // the line takes the exercise and its details; picking by hand makes an open slot a fixed line for the day
+  if (x >= B.exercises.length) { B.exercises.push(withDetails({ ...normExercise(""), sets: emptySets(B.rounds) }, n, infoOf(n))); x = B.exercises.length - 1; }
+  else { const e = B.exercises[x]; if (e.name !== n || e.pick || e.rest) withDetails(e, n, infoOf(n)); }
   touch(o); render();
   if (sheetCtx.replace) { closeSheet(); return; }
   sheetCtx.pick = nextEmpty(o, b, x) || [b, B.exercises.length];
@@ -1988,7 +2244,7 @@ const restVal = (o, k) => k === "bl" ? int(o.restBlock, 0) : int((baseBlock(o) |
 /* What a target points at, its current time, whether it's pinned, and its floor; null if it no longer exists */
 function teInfo(o, t) {
   if (!t) return null;
-  if (t.t === "ex") { const b = o.blocks[t.b], e = b?.exercises[t.e]; return e && e.name.trim() ? { title: e.name.trim(), v: exWork(e, b), pin: exPin(e) != null, floor: 10, b, e } : null; }
+  if (t.t === "ex") { const b = o.blocks[t.b], e = b?.exercises[t.e]; return e && exTitle(e) ? { title: exTitle(e), v: exWork(e, b), pin: exPin(e) != null, floor: e.rest ? 1 : 10, b, e } : null; }
   if (t.t === "blk") { const b = o.blocks[t.b]; return b && namedEx(b).length ? { title: "Superset " + LET(t.b), v: blockTotal(b, o), pin: fitLocked(b, o), floor: 10, b } : null; }
   if (t.t === "rest") return REST_NAME[t.k] ? { title: REST_NAME[t.k], v: restVal(o, t.k), pin: restPin(o, t.k) != null, floor: 5 } : null;
   if (t.t === "seg" && (t.which === "warmup" || t.which === "cooldown")) { const g = o[t.which]; return { title: String(g?.name || "").trim() || (t.which === "warmup" ? "Warm-up" : "Cool-down"), v: segDur(g), pin: false, floor: 60 }; }
@@ -2052,16 +2308,16 @@ function openTimeEditor(target) { S.te = target; renderTimeEditor(true); }
 function renderTimeEditor(open) {
   const o = cur(), t = S.te, I = teInfo(o, t);
   if (!I) { closeSheet(); return; }
-  const fit = isFit(o), status = I.pin ? `${IC.lock}Pinned` : t.t === "seg" ? "" : fit ? "Automatic" : t.t === "ex" ? "Same as its superset" : "";
+  const fit = isFit(o), rest = t.t === "ex" && !!I.e.rest, status = rest || t.t === "seg" ? "" : I.pin ? `${IC.lock}Pinned` : fit ? "Automatic" : t.t === "ex" ? "Same as its superset" : "";
   let h = `<div class="te">
     <div class="lenbig"><button class="rb" data-act="te-step" data-d="-5" aria-label="5 seconds less">${IC.minus}</button><div class="bignum">${sx(I.v)}</div><button class="rb" data-act="te-step" data-d="5" aria-label="5 seconds more">${IC.plus}</button></div>
     <div class="lenunit testat">${status}</div>
     <input class="in te-in" data-te-in autocomplete="off" autocapitalize="off" enterkeyhint="done" placeholder="Type 45 or 1:30" aria-label="Time, in seconds or minutes:seconds">
     <div class="te-prev" id="te-prev">${tePreview(t)}</div>
-    ${I.pin ? `<button class="btn big" data-act="te-auto">Back to auto</button>` : ""}`;
-  if (t.t === "ex") h += `<label class="fld te-cue"><span>Cue</span><textarea class="in" rows="2" data-te-cue maxlength="300" placeholder="Shown on the timer during this exercise">${esc(I.e.cue || "")}</textarea></label>
-    <label class="tog"><input type="checkbox" data-act="te-side" ${I.e.side ? "checked" : ""}> Each side</label>
-    <div class="acts"><button class="btn" data-act="te-up" ${t.b === 0 && t.e === 0 ? "disabled" : ""}>Move up</button><button class="btn" data-act="te-down" ${t.b === o.blocks.length - 1 && t.e === o.blocks[t.b].exercises.length - 1 ? "disabled" : ""}>Move down</button><button class="btn danger" data-act="te-rm">Remove</button></div>`;
+    ${I.pin && !rest ? `<button class="btn big" data-act="te-auto">Back to auto</button>` : ""}`;
+  if (t.t === "ex" && !rest) h += `<label class="fld te-cue"><span>Cue</span><textarea class="in" rows="2" data-te-cue maxlength="300" placeholder="Shown on the timer during this exercise">${esc(I.e.cue || "")}</textarea></label>
+    <label class="tog"><input type="checkbox" data-act="te-side" ${I.e.side ? "checked" : ""}> Each side</label>`;
+  if (t.t === "ex") h += `<div class="acts"><button class="btn" data-act="te-up" ${t.b === 0 && t.e === 0 ? "disabled" : ""}>Move up</button><button class="btn" data-act="te-down" ${t.b === o.blocks.length - 1 && t.e === o.blocks[t.b].exercises.length - 1 ? "disabled" : ""}>Move down</button><button class="btn danger" data-act="te-rm">Remove</button></div>`;
   h += `</div>`;
   if (open || !sheetCtx?.te) openSheet(I.title, h, { te: true });
   else { $("#sheet-t").textContent = I.title; $("#sheet-b").innerHTML = h; }
@@ -2075,16 +2331,16 @@ const teAttr = t => esc(JSON.stringify(t));
 function timeChip(t, txt, pin, label, id) {
   return `<button class="chip tchip ${pin ? "pin" : "auto"}"${id ? ` id="${id}"` : ""} data-act="te-open" data-te="${teAttr(t)}" aria-label="${esc(label)}: ${esc(txt)}${pin ? ", pinned" : ""}">${pin ? IC.lock : ""}${esc(txt)}</button>`;
 }
-const exChip = (o, bi, ei) => { const b = o.blocks[bi], e = b.exercises[ei]; return timeChip({ t: "ex", b: bi, e: ei }, sx(exWork(e, b)), exPin(e) != null, e.name.trim() + " time", `tc${bi}-${ei}`); };
+const exChip = (o, bi, ei) => { const b = o.blocks[bi], e = b.exercises[ei]; return timeChip({ t: "ex", b: bi, e: ei }, sx(exWork(e, b)), exPin(e) != null, exTitle(e) + " time", `tc${bi}-${ei}`); };
 const blkChip = (o, bi) => timeChip({ t: "blk", b: bi }, fmt(blockTotal(o.blocks[bi], o)), fitLocked(o.blocks[bi], o), `Superset ${LET(bi)} total`, `tcb${bi}`);
 const restChip = (o, k) => timeChip({ t: "rest", k }, sx(restVal(o, k)), restPin(o, k) != null, REST_NAME[k]);
 function removeExercise(o, bi, ei) { snapUndo("Exercise removed"); S.tlSel = null; o.blocks[bi].exercises.splice(ei, 1); touch(o); render(); }
 /* fill for me */
 function libPool(cats) {
   const lib = S.library?.categories || [], m = new Map();
-  lib.filter(c => !cats || cats.includes(c.name)).forEach(c => (c.exercises || []).forEach(e => m.set(e.toLowerCase(), e)));
-  if (!lib.length) [...S.lastIdx.values()].forEach(v => m.set(v[0].name.toLowerCase(), v[0].name));
-  return [...m.values()];
+  lib.filter(c => !cats || cats.includes(c.name)).forEach(c => (c.exercises || []).forEach(e => m.set(exKey(e), e)));
+  if (!lib.length) [...S.lastIdx.values()].forEach(v => m.set(exKey(v[0].name), baseName(v[0].name)));
+  return [...m.values()].filter(okHere);
 }
 function openFill() {
   const names = (S.library?.categories || []).map(c => c.name);
@@ -2093,10 +2349,10 @@ function openFill() {
   openSheet("Fill for me", `<div id="fillb"></div>`, { fill: true }); renderFill();
 }
 function renderFill() {
-  const o = cur(), cats = S.library?.categories || [], empty = o.blocks.reduce((a, b) => a + b.exercises.filter(e => !e.name.trim()).length, 0);
+  const o = cur(), cats = S.library?.categories || [], empty = o.blocks.reduce((a, b) => a + b.exercises.filter(e => !exTitle(e)).length, 0);
   const shape = S.fillShape, pool = libPool(cats.length ? S.fillCats : null).length;
-  let h = "";
-  if (cats.length) h += `<div class="small muted fl" style="margin-top:0">Choose from</div><div class="cats wrap">${cats.map(c => `<button data-act="fcat" data-c="${esc(c.name)}" class="${S.fillCats.includes(c.name) ? "on" : ""}">${esc(c.name)}</button>`).join("")}</div>`;
+  let h = `<div class="cats wrap" style="margin-top:0">${[["home", "Home"], ["gym", "Gym"]].map(([k, l]) => `<button data-act="fwhere" data-v="${k}" class="${S.where === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
+  if (cats.length) h += `<div class="small muted fl">Choose from</div><div class="cats wrap">${cats.map(c => `<button data-act="fcat" data-c="${esc(c.name)}" class="${S.fillCats.includes(c.name) ? "on" : ""}">${esc(c.name)}</button>`).join("")}</div>`;
   else h += `<div class="small muted">Your library is empty, so this uses exercises from your history.</div>`;
   h += `<div class="small muted fl">Supersets</div><div class="cats wrap">${Object.keys(SHAPES).map(k => `<button data-act="fshape" data-v="${k}" class="${shape === k ? "on" : ""}">${k === "keep" ? "Keep mine" : k.replace(/\+/g, " + ")}</button>`).join("")}</div>`;
   h += `<div class="small muted" style="margin:12px 0 4px">${pool} exercise${pool === 1 ? "" : "s"} to choose from · favors ones you haven't done lately</div>`;
@@ -2104,23 +2360,23 @@ function renderFill() {
   else h += `<button class="btn primary big" data-act="fill-go" data-v="shape">Build a ${shape.replace(/\+/g, " + ")} workout</button>`;
   $("#fillb").innerHTML = h;
 }
-function pickRandom(pool, n, avoid) {
-  const now = Date.now();
-  return pool.filter(p => !avoid.has(p.toLowerCase())).map(p => {
-    const l = lastFor(p), days = l ? (now - new Date(l.date + "T12:00").getTime()) / 864e5 : 999;
-    const w = days > 13 ? 4 : days > 6 ? 2 : 1;
-    return { p, k: Math.pow(Math.random(), 1 / w) };
-  }).sort((a, b) => b.k - a.k).slice(0, n).map(c => c.p);
+function pickRandom(pool, n, avoid) { return pickWeighted(pool.filter(p => !avoid.has(exKey(p))), n, recency, Math.random); }
+/* Shuffle on Today: a workout with open slots re-rolls them and leaves its fixed lines; one without shuffles every exercise */
+function shuffleDay() {
+  const o = S.draft;
+  if (!o.blocks.some(b => b.exercises.some(e => !e.rest && pickOf(e.pick)))) return doFill("all");
+  const pre = clone(o), open = fillSlots(o, fillOpts(true));
+  touch(o); render(); snapUndo(open ? `Shuffled — ${open} left open` : "Shuffled", pre);
 }
 function doFill(kind) {
   const o = cur(), cats = S.library?.categories || [], pool = libPool(cats.length ? S.fillCats : null);
   if (!pool.length) { toast(cats.length ? "Pick at least one category with exercises in it." : "Add some exercises to your library first."); return; }
   const pre = clone(o);
   if (kind === "shape") { const lb = o.blocks[0]; o.blocks = SHAPES[S.fillShape].map(n => mkBlock(Array(n).fill(""), lb?.rounds, lb)); }
-  const slots = []; o.blocks.forEach(b => b.exercises.forEach(e => { if (kind !== "empty" || !e.name.trim()) slots.push(e); }));
-  const avoid = new Set(kind === "empty" ? o.blocks.flatMap(b => b.exercises.map(e => e.name.trim().toLowerCase()).filter(Boolean)) : []);
+  const slots = []; o.blocks.forEach(b => b.exercises.forEach(e => { if (!e.rest && (kind !== "empty" || !exTitle(e))) slots.push(e); }));
+  const avoid = new Set(kind === "empty" ? o.blocks.flatMap(b => b.exercises.filter(e => !e.rest && e.name.trim()).map(e => exKey(e.name))) : []);
   const picks = pickRandom(pool, slots.length, avoid);
-  slots.forEach((e, i) => { if (picks[i] && picks[i] !== e.name) { e.name = picks[i]; e.sets = emptySets(e.sets.length || 1); delete e.work; delete e.side; delete e.cue; delete e.note; } });
+  slots.forEach((e, i) => { if (picks[i] && picks[i] !== e.name) { withDetails(e, picks[i], infoOf(picks[i])); e.sets = emptySets(e.sets.length || 1); } });
   touch(o); closeSheet(); render();
   snapUndo(picks.length < slots.length ? `Shuffled — only found ${picks.length}, the rest are still open` : "Shuffled", pre);
 }
@@ -2146,18 +2402,52 @@ function savePlan(update) {
   if (src === S.draft) { S.draft.planId = id; if (!S.draft.title) S.draft.title = name; saveDraftSoon(); }
   closeSheet(); toast(update ? "Workout updated" : "Saved to Workouts"); render();
 }
+/* The saved workout Today holds, when its exercises have been changed there; else null */
+const planDiff = o => { const t = o && o.planId && tplById(o.planId); return t && planShape(planFromObj(o, t.name).blocks) !== planShape(t.blocks) ? t : null; };
+const updLabel = t => `Update “${esc(t.name)}”`;
+function quickUpdate() {
+  const t = planDiff(S.draft); if (!t) return;
+  const p = planFromObj(S.draft, t.name); p.blocks = p.blocks.filter(b => b.exercises.length);
+  if (!p.blocks.length) { toast("Choose some exercises first."); return; }
+  Object.assign(p, { folder: t.folder || "", order: t.order ?? Date.now(), starred: !!t.starred, lastUsed: t.lastUsed || null, ...(t.note ? { note: t.note } : {}) });
+  writeDoc("templates/" + t.id, p); toast("Workout updated"); render();
+}
 function openEditor(id) { const t = tplById(id); if (!t) return; S.openNote = false; S.edit = { id, obj: objFromPlan(t) }; S.tab = "edit"; window.scrollTo(0, 0); render(); }
-/* Each routine in a CSV becomes a saved workout in the folder being viewed. One opens in the editor; several stay on the list. */
+/* A CSV of exercises (it has a Category column) goes into the library; any other is routines. Each routine becomes a saved
+   workout in the folder being viewed: one opens in the editor, several stay on the list. When some have the name of a
+   saved workout, one question covers the whole file: replace them (keeping each one's id, folder, favorite and last
+   done), or keep both. */
 function importCSV(text, fileName) {
+  if (!S.db) { toast("Saving isn't available in this view."); return; }
+  if (isExercisesCSV(text)) return importExercises(text);
   const r = routinesFromCSV(text, fileName);
   if (r.error === "columns") { toast("That CSV needs a name column (Interval, Exercise or Name) and a seconds column (Duration (s), Seconds or Duration)"); return; }
   if (r.error) { toast("No workouts found in that file"); return; }
-  if (!S.db) { toast("Saving isn't available in this view."); return; }
-  const folder = S.wf && S.wf !== "★" ? S.wf : "", one = r.plans.length === 1, t0 = Date.now();
-  r.plans.forEach((p, i) => createPlan(planFromObj(Object.assign(p, { folder }), p.name), one, t0 + i)); // file order, not alphabetical
-  const n = r.plans.length;
-  toast(`Imported ${n} workout${n === 1 ? "" : "s"}${r.skipped ? ` · ${r.skipped} row${r.skipped === 1 ? "" : "s"} skipped` : ""}`);
-  if (!one) render();
+  const same = p => S.templates.find(t => t.name.trim().toLowerCase() === p.name.trim().toLowerCase());
+  const hits = r.plans.filter(same).length;
+  const go = replace => {
+    const folder = S.wf && S.wf !== "★" && S.wf !== "⌂" ? S.wf : "", one = r.plans.length === 1, t0 = Date.now();
+    r.plans.forEach((p, i) => { // file order, not alphabetical
+      const old = replace && same(p);
+      if (old) writeDoc("templates/" + old.id, Object.assign(planFromObj(p, p.name), { folder: old.folder || "", starred: !!old.starred, order: old.order ?? t0 + i, lastUsed: old.lastUsed || null, ...(old.note ? { note: old.note } : {}) }));
+      else createPlan(planFromObj(Object.assign(p, { folder }), p.name), one, t0 + i);
+    });
+    const n = r.plans.length;
+    toast(`Imported ${n} workout${n === 1 ? "" : "s"}${r.skipped ? ` · ${r.skipped} row${r.skipped === 1 ? "" : "s"} skipped` : ""}`);
+    if (!one || replace) render();
+  };
+  if (!hits) return go(false);
+  openSheet("Import", `<p style="margin:4px 0 16px">${hits === 1 ? "One workout in this file has" : `${hits} workouts in this file have`} the name of a saved workout.</p>
+    <div class="acts"><button class="btn" data-act="imp-keep">Keep both</button><button class="btn primary" data-act="imp-replace">Replace</button></div>`, { imp: go });
+}
+function importExercises(text) {
+  const r = exercisesFromCSV(text);
+  if (r.error === "columns") { toast("That CSV needs an Exercise column and a Category column"); return; }
+  if (r.error) { toast("No exercises found in that file"); return; }
+  const recs = Object.fromEntries(S.exInfo), m = mergeExerciseImport(S.library, recs, r.items);
+  setLibrary(m.lib);
+  m.writes.forEach(([k, rec]) => { S.exInfo.set(k, rec); writeDoc("exercises/" + k, rec); });
+  toast(`${m.added} exercise${m.added === 1 ? "" : "s"} added${m.writes.length ? ` · ${m.writes.length} with details` : ""}`);
 }
 function createPlan(p, open, order) {
   if (!S.db) { toast("Saving isn't available in this view."); return; }
@@ -2286,9 +2576,9 @@ function wakeOff() {
 }
 const nextWorkIdx = i => { for (let j = i + 1; j < T.steps.length; j++) if (T.steps[j].k === "work") return j; return -1; };
 const prevWorkIdx = i => { for (let j = i - 1; j >= 0; j--) if (T.steps[j].k === "work") return j; return -1; };
-const exName = st => S.draft.blocks[st.b]?.exercises[st.e]?.name || "";
+const exName = st => exTitle(S.draft.blocks[st.b]?.exercises[st.e]);
 const stName = st => exName(st) + (st.side ? ` · side ${st.side}` : "");
-const firstNamed = blk => blk.exercises.findIndex(e => e.name.trim());
+const firstNamed = blk => blk.exercises.findIndex(e => !e.rest && exTitle(e));
 
 let bgEl = null, bgUrl = null, bgActive = false;
 function bgTitle(st) {
@@ -2355,12 +2645,13 @@ function phaseInfo(i) {
   const st = T.steps[i];
   if (st.k === "work") return { label: "Work", sub: "Go! Do it now", go: true };
   if (st.sub === "side") return { label: "Switch sides", sub: "" };
+  if (st.sub === "step") return { label: st.name || "Rest", sub: "" };
   if (st.k === "seg") return { label: SEG_NAME[st.sub], sub: "" };
   const n = nextWorkIdx(i), nx = n >= 0 ? T.steps[n] : null;
   if (st.sub === "ready") return { label: "Get ready", sub: "First up" };
   if (st.sub === "switch") return { label: "Get ready", sub: "Move to the next exercise" };
   if (st.sub === "round") { const R = nx ? S.draft.blocks[nx.b].rounds : 0; return { label: "Rest", sub: nx ? (nx.r + 1 === R ? "Last round next" : `Round ${nx.r + 1} of ${R} next`) : "" }; }
-  return { label: "Rest", sub: nx ? `Superset ${LET(nx.b)} next` : "" };
+  return { label: "Rest", sub: nx ? `${blockLabel(S.draft.blocks[nx.b], nx.b)} next` : "" };
 }
 function cue(prefix) {
   const st = T.steps[T.i]; if (!st) return; prefix = prefix || "";
@@ -2377,6 +2668,7 @@ function cue(prefix) {
   const n = nextWorkIdx(T.i), name = n >= 0 ? exName(T.steps[n]) : "", nx = T.steps[T.i + 1];
   const p = phaseInfo(T.i);
   if (st.sub === "side") say(prefix + "Switch sides");
+  else if (st.sub === "step") say(prefix + (st.name ? st.name + ". " : "") + (name ? "Next, " + name : ""));
   else if (st.sub === "ready") say(prefix + "Get ready. First up, " + (nx?.k === "seg" ? nx.name : name)); // a warm-up comes before the first exercise
   else if (st.sub === "switch") say(prefix + "Next, " + name);
   else say(prefix + "Rest. " + p.sub + ". " + name);
@@ -2573,8 +2865,8 @@ function doneLog() {
   const d = S.draft, unit = settings().unit;
   let h = "";
   d.blocks.forEach((b, bi) => {
-    const exs = b.exercises.map((e, ei) => ({ e, ei })).filter(x => x.e.name.trim()); if (!exs.length) return;
-    h += `<div class="dlh">Superset ${LET(bi)} · ${b.rounds} round${b.rounds > 1 ? "s" : ""}</div>`;
+    const exs = b.exercises.map((e, ei) => ({ e, ei })).filter(x => !x.e.rest && x.e.name.trim()); if (!exs.length) return;
+    h += `<div class="dlh">${esc(blockLabel(b, bi))} · ${b.rounds} round${b.rounds > 1 ? "s" : ""}</div>`;
     exs.forEach(({ e, ei }) => {
       const last = lastFor(e.name), open = S.openEx.has(e.id);
       h += `<div class="dlx${open ? " open" : ""}">${exRow(e, fmtSets(e.sets.slice(0, b.rounds), d.mode, unit), tryFor(e.name).replace(/^ · /, ""))}`;
@@ -2621,9 +2913,7 @@ function drawTimer(full) {
     } else {
       const p = phaseInfo(T.i), isWork = st.k === "work";
       const tgtIdx = isWork ? T.i : nextWorkIdx(T.i), tgt = tgtIdx >= 0 ? T.steps[tgtIdx] : null;
-      const blk = tgt ? S.draft.blocks[tgt.b] : null, nEx = blk ? blk.exercises.filter(e => e.name.trim()).length : 0;
-      const pos = blk ? blk.exercises.slice(0, tgt.e + 1).filter(e => e.name.trim()).length : 0;
-      const meta = tgt ? `Superset ${LET(tgt.b)} · Round ${tgt.r + 1} of ${blk.rounds} · Exercise ${pos} of ${nEx}` : "";
+      const blk = tgt ? S.draft.blocks[tgt.b] : null;
       const ups = []; let j = tgtIdx; while (ups.length < 3 && j >= 0) { j = nextWorkIdx(j); if (j >= 0 && T.steps[j].side !== 2) ups.push(exName(T.steps[j])); }
       const reps = !!S.draft.logReps, prevI = prevWorkIdx(T.i), prev = !isWork && prevI >= 0 ? T.steps[prevI] : null;
       let logs = "";
@@ -2635,7 +2925,7 @@ function drawTimer(full) {
       const sub = !T.paused && !isWork && p.sub && st.sub !== "switch" ? p.sub : "";
       body = `<div class="tlab2">${T.paused ? "Paused" : esc(p.label)}${sub ? ` <span>· ${esc(sub)}</span>` : ""}</div>
         <div class="tnumrow"><button class="tadj" data-act="t-minus" aria-label="Take 15 seconds off">−15</button><div class="tbig${rem >= 60 ? " mm" : ""}" id="tnum">${numTxt}</div><button class="tadj" data-act="t-plus" aria-label="Add 15 seconds">+15</button></div>
-        ${segMain || (tgt ? `${isWork ? "" : `<div class="tlab3">Up next</div>`}<div class="tname2">${esc(stName(tgt))}</div>${isWork && blk.exercises[tgt.e]?.cue ? `<div class="tcue">${esc(blk.exercises[tgt.e].cue)}</div>` : ""}<div class="tmeta2">Round ${tgt.r + 1} of ${blk.rounds} · Superset ${LET(tgt.b)}</div>` : `<div class="tname2">Last stretch!</div>`)}
+        ${segMain || (tgt ? `${isWork ? "" : `<div class="tlab3">Up next</div>`}<div class="tname2">${esc(stName(tgt))}</div>${isWork && blk.exercises[tgt.e]?.cue ? `<div class="tcue">${esc(blk.exercises[tgt.e].cue)}</div>` : ""}<div class="tmeta2">Round ${tgt.r + 1} of ${blk.rounds} · ${esc(blockLabel(blk, tgt.b))}</div>` : `<div class="tname2">Last stretch!</div>`)}
         ${logs ? `<div class="tws">${logs}</div>` : ""}
         <div class="taphint">${T.paused ? "Paused" : ""}</div>`;
       body = `<div class="tmain" data-act="t-pause">${body}</div><div class="tnext"><span>Next</span><b>${esc(nextName || "Finish")}</b></div>`;
@@ -2863,12 +3153,12 @@ function openStart() {
   S.mode = s.mode; lsSet("tempo.mode", S.mode); if (S.mode !== "workout") stopRest();
   goToday();
   const tp = s.w && tplById(s.w); // an unknown id leaves the workout setup as it is
-  if (tp && !(S.draft.planId === tp.id && draftHasData(S.draft))) useOnToday(draftFrom(tp, tp.name, tp.id), `Loaded “${tp.name}”`);
+  if (tp && !(S.draft.planId === tp.id && draftHasData(S.draft))) useOnToday(dayFrom(tp), `Loaded “${tp.name}”`);
 }
 function loadSource(v) {
   if (v === "blank") return useOnToday(blankDraft(S.draft.mode));
   if (v === "last" && S.workouts[0]) return useOnToday(draftFrom(S.workouts[0], S.workouts[0].title));
-  if (v.startsWith("t:")) { const t = tplById(v.slice(2)); if (t) useOnToday(draftFrom(t, t.name, t.id)); }
+  if (v.startsWith("t:")) { const t = tplById(v.slice(2)); if (t) useOnToday(dayFrom(t)); }
 }
 async function logSession(d) {
   const doc = Object.assign({}, d, { notes: (d.notes || "").trim(), createdAt: Date.now() }); delete doc.early;
@@ -2878,8 +3168,8 @@ async function logSession(d) {
 }
 async function finishWorkout() {
   const d = S.draft, timer = d.mode === "timer";
-  const blocks = d.blocks.map((b, bi) => ({ label: "Superset " + LET(bi), rounds: b.rounds, work: int(b.work, 0), restEx: int(b.restEx, 0), restRound: int(b.restRound, 0), ...lockOf(b),
-    exercises: b.exercises.filter(e => e.name.trim()).map(e => sessionExercise(e, b.rounds)) }))
+  const blocks = d.blocks.map((b, bi) => ({ label: blockLabel(b, bi), rounds: b.rounds, work: int(b.work, 0), restEx: int(b.restEx, 0), restRound: int(b.restRound, 0), ...lockOf(b),
+    exercises: b.exercises.filter(e => !e.rest && e.name.trim()).map(e => sessionExercise(e, b.rounds)) }))
     .filter(b => b.exercises.length);
   if (!blocks.length) { toast("Add at least one exercise before logging."); return false; }
   if (!S.db) { toast("Saving isn't available in this view."); return false; }
@@ -2902,12 +3192,13 @@ function libCopy() { return clone(S.library || { categories: [] }); }
 function saveEditNow() {
   if (!S.edit) return null; clearTimeout(editT);
   const p = planFromObj(S.edit.obj, S.edit.obj.name), pid = S.edit.id, base = tplById(pid) || {};
+  if (S.edit.fresh) return { p, pid }; // untouched since New: nothing to keep
   writeDoc("templates/" + pid, Object.assign({}, p, { order: base.order ?? Date.now(), lastUsed: base.lastUsed || null }));
   return { p, pid };
 }
 function useEdit(then) {
   const r = saveEditNow(); if (!r) return;
-  S.edit = null; S.tab = "plans"; useOnToday(draftFrom(r.p, r.p.name, r.pid), then ? null : `Loaded “${r.p.name}”`, then);
+  S.edit = null; S.tab = "plans"; useOnToday(dayFrom({ ...r.p, id: r.pid }), then ? null : `Loaded “${r.p.name}”`, then);
 }
 
 document.addEventListener("click", e => {
@@ -2934,7 +3225,7 @@ document.addEventListener("click", e => {
     case "al-up": wakeUp(); break;
     case "al-bright": $("#alarm").classList.add("bright"); clearTimeout(brightT); brightT = setTimeout(() => $("#alarm").classList.remove("bright"), 6000); break;
     case "compose": S.tab = "compose"; window.scrollTo(0, 0); render(); break;
-    case "shuffle": doFill("all"); break;
+    case "shuffle": shuffleDay(); break;
     case "blank": useOnToday(blankDraft(S.draft.mode), "Fresh start"); break;
     case "fit-open": S.fitOpen = !S.fitOpen; render(); break;
     case "tab": closeSheet(); if (t.dataset.tab === "settings" && S.tab !== "settings") S.prevTab = S.tab === "edit" ? "plans" : S.tab;
@@ -2978,6 +3269,9 @@ document.addEventListener("click", e => {
     case "fcat": { const c = t.dataset.c; S.fillCats = S.fillCats.includes(c) ? S.fillCats.filter(x => x !== c) : S.fillCats.concat([c]); renderFill(); break; }
     case "fshape": S.fillShape = t.dataset.v; renderFill(); break;
     case "fill-go": doFill(t.dataset.v); break;
+    case "fwhere": S.where = t.dataset.v === "home" ? "home" : "gym"; lsSet("tempo.where", S.where); renderFill(); break;
+    case "pick-any": if (sheetCtx?.pick) pickAny(t.dataset.c); break;
+    case "lib-open": closeSheet(); if (S.tab === "edit") { saveEditNow(); S.edit = null; } S.tab = "plans"; S.wv = "x"; window.scrollTo(0, 0); render(); break;
     case "len": S.lenCustom = t.dataset.v === "custom"; o.autoFit = true; if (!S.lenCustom) o.targetMin = t.dataset.v; touch(o); render();
       if (S.lenCustom) { const n = document.querySelector('[data-k="targetMin"]'); if (n) { n.focus(); try { n.select(); } catch {} } } break;
     case "unpin": snapUndo("Back to auto"); delete o.blocks[bi].exercises[ei].work; touch(o); render(); break;
@@ -3017,14 +3311,20 @@ document.addEventListener("click", e => {
     case "rest-stop": stopRest(); break;
     /* workouts (plans) */
     case "wf": S.wf = t.dataset.f; render(); break;
-    case "new-t": { const p = planFromObj(Object.assign(blankDraft("timer"), { autoFit: true, folder: S.wf && S.wf !== "★" ? S.wf : "" }), "New workout"); createPlan(p, true); break; }
+    case "wv": S.wv = t.dataset.v === "x" ? "x" : "w"; window.scrollTo(0, 0); render(); break;
+    case "xopen": { const n = S.library?.categories?.[+t.dataset.c]?.exercises?.[+t.dataset.x]; if (n) openExSheet(n); break; }
+    case "xdel": { const n = S.xs?.name; if (!n) break; closeSheet(); removeEx(n); toast(`Removed “${n}”`); break; }
+    case "new-t": { const p = planFromObj(Object.assign(blankDraft("timer"), { autoFit: true, folder: S.wf && S.wf !== "★" && S.wf !== "⌂" ? S.wf : "" }), "New workout");
+      S.openNote = false; S.edit = { id: slug(p.name), obj: objFromPlan(p), fresh: true }; S.tab = "edit"; window.scrollTo(0, 0); render(); break; }
+    case "plan-quick": quickUpdate(); break;
     case "import": $("#import-file").click(); break;
+    case "imp-keep": case "imp-replace": { const go = sheetCtx?.imp; closeSheet(); if (go) go(a === "imp-replace"); break; }
     case "px": S.openT = S.openT === id ? null : id; render(); break;
     case "clen": S.cardLen[id] = t.dataset.v; render(); break;
     case "start-t": { const tp = tplById(id); if (!tp) break; const v = S.cardLen[id] ?? planLens(tp).def;
-      const nd = draftFrom(tp, tp.name, tp.id); nd.mode = "timer"; if (v) { nd.autoFit = true; nd.targetMin = v; }
+      const nd = dayFrom(tp); nd.mode = "timer"; if (v) { nd.autoFit = true; nd.targetMin = v; }
       useOnToday(nd, null, () => startTimer(true)); break; }
-    case "load-t": { const tp = tplById(id); if (tp) useOnToday(draftFrom(tp, tp.name, tp.id), `Loaded “${tp.name}”`); break; }
+    case "load-t": { const tp = tplById(id); if (tp) useOnToday(dayFrom(tp), `Loaded “${tp.name}”`); break; }
     case "edit-t": openEditor(id); break;
     case "dup-t": { const tp = S.tab === "edit" && S.edit && S.edit.id === id ? planFromObj(S.edit.obj, S.edit.obj.name) : tplById(id); if (!tp) break;
       const p = Object.assign(stripId(tp), { name: tp.name + " (copy)", starred: false, lastUsed: null }); createPlan(p, true); toast("Duplicated — you're editing the copy"); break; }
@@ -3074,7 +3374,7 @@ document.addEventListener("click", e => {
 document.addEventListener("submit", e => {
   const f = e.target.closest("[data-form]"); if (!f) return; e.preventDefault();
   const v = f.elements.v.value.trim(); if (!v) return; const L = libCopy();
-  if (f.dataset.form === "add-lib") { const c = L.categories[+f.dataset.c]; c.exercises = c.exercises || []; if (!c.exercises.some(x => x.toLowerCase() === v.toLowerCase())) c.exercises.push(v); }
+  if (f.dataset.form === "add-lib") { const c = L.categories[+f.dataset.c]; c.exercises = c.exercises || []; if (!L.categories.some(x => (x.exercises || []).some(y => exKey(y) === exKey(v)))) c.exercises.push(v); }
   else if (f.dataset.form === "add-cat") { if (!L.categories.some(c => c.name.toLowerCase() === v.toLowerCase())) L.categories.push({ name: v, exercises: [] }); }
   setLibrary(L);
 });
@@ -3100,6 +3400,11 @@ document.addEventListener("input", e => {
   if ("snote" in t.dataset) { S.draft.notes = t.value; growNote(t); saveDraftSoon(); return; }
   if ("dnote" in t.dataset) { if (T && T.doneData) T.doneData.notes = t.value; return; }
   if (t.id === "wq") { S.wq = t.value; render(); return; }
+  if (t.id === "xq") { S.xq = t.value; render(); return; }
+  if ("xcue" in t.dataset && S.xs) { setExInfo(S.xs.name, { cue: t.value }, true); return; }
+  if ("xwork" in t.dataset && S.xs) { setExInfo(S.xs.name, { work: t.value.replace(/[^0-9]/g, "") }, true); return; }
+  if (t.dataset.xset) return; // a checkbox: saved on change
+  if (t.dataset.bname !== undefined) { const b = o.blocks[+t.dataset.bname]; if (!b) return; const n = t.value.slice(0, 40); if (n.trim()) b.name = n; else delete b.name; touch(o); return; }
   if (t.dataset.bind) {
     const k = t.dataset.bind;
     if (k === "warmup.name" || k === "cooldown.name") { const g = o[k.split(".")[0]]; if (g) { g.name = t.value; touch(o); updTimerUI(); } return; }
@@ -3124,6 +3429,8 @@ document.addEventListener("change", e => {
   if (t.dataset.change === "src") { const v = t.value; t.value = ""; if (v) loadSource(v); return; }
   if ("teIn" in t.dataset) { const v = parseSecs(t.value); if (v != null && sheetCtx?.te) teDone(o, teApply(o, S.te, v)); else { t.value = ""; const p = $("#te-prev"); if (p && S.te) p.innerHTML = tePreview(S.te); } return; }
   if (t.dataset.change === "prog") { S.progEx = t.value; render(); return; }
+  if (t.dataset.xset && S.xs) { setExInfo(S.xs.name, { [t.dataset.xset]: t.checked }); render(); return; }
+  if ("xcat" in t.dataset && S.xs) { moveExCat(S.xs.name, t.value); return; }
   if (t.id === "snd-file" && t.files && t.files[0]) { const f = t.files[0]; t.value = ""; addSoundFile(f); return; }
   if (t.id === "import-file" && t.files && t.files[0]) { const f = t.files[0]; t.value = ""; f.text().then(txt => importCSV(txt, f.name)); return; }
   if (t.id === "restore-file" && t.files && t.files[0]) {
