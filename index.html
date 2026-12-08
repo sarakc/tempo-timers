@@ -1325,7 +1325,7 @@ function saveDraftSoon() {
   lsSet("wt.draft", Object.assign({}, S.draft, { updatedAt: Date.now() }));
 }
 function saveEditSoon() {
-  if (!S.edit) return; S.edit.fresh = false; const { id, obj } = S.edit; // a new workout is saved at its first change clearTimeout(editT); setSync("Editing…");
+  if (!S.edit) return; S.edit.fresh = false; const { id, obj } = S.edit; clearTimeout(editT); setSync("Editing…"); // a new workout is saved at its first change
   editT = setTimeout(() => { const base = tplById(id) || {}; writeDoc("templates/" + id, planFromObj(obj, obj.name, { order: base.order ?? Date.now(), lastUsed: base.lastUsed || null })); }, 700);
 }
 function saveSettingsSoon() { clearTimeout(setT); setT = setTimeout(() => writeDoc("settings/main", S.settings), 700); }
@@ -1481,7 +1481,7 @@ const Sync = {
     }
   }
 };
-const agoTxt = t => { if (!t) return "not yet"; const s = (Date.now() - t) / 1000; return s < 45 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : fmtDate(new Date(t).toISOString().slice(0, 10)); };
+const agoTxt = t => { if (!t) return "not yet"; const s = (Date.now() - t) / 1000; return s < 45 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : fmtDate(dayOf(t)); };
 function syncInfo() {
   if (!Sync.on()) return { cls: "off", icon: "cloudOff", text: "Sync is off" };
   if (Sync.state === "syncing") return { cls: "busy", icon: "cloudSync", text: "Syncing…" };
@@ -3683,18 +3683,19 @@ document.addEventListener("change", e => {
   if (t.id === "restore-file" && t.files && t.files[0]) {
     const f = t.files[0]; t.value = "";
     f.text().then(txt => { let data; try { data = JSON.parse(txt); } catch { toast("That file isn't a Tempo Timers backup."); return; }
-      if (!data || typeof data.db !== "object") { toast("That file isn't a Tempo Timers backup."); return; }
-      const n = Object.keys(data.db).filter(k => k.startsWith("workouts/")).length;
-      confirmSheet(`Replace everything on this device${Sync.on() ? " and your synced devices" : ""} with the backup from ${String(data.exportedAt || "").slice(0, 10) || "that file"}? It has ${n} logged session${n === 1 ? "" : "s"}.`, "Restore", () => {
+      if (!data || !data.db || typeof data.db !== "object" || Array.isArray(data.db)) { toast("That file isn't a Tempo Timers backup."); return; }
+      const n = Object.keys(data.db).filter(k => k.startsWith("workouts/")).length, at = Date.parse(data.exportedAt); // the day it was made here, as in its file name
+      confirmSheet(`Replace everything on this device${Sync.on() ? " and your synced devices" : ""} with the backup from ${isFinite(at) ? dayOf(at) : "that file"}? It has ${n} logged session${n === 1 ? "" : "s"}.`, "Restore", () => {
         S.db.importAll(data.db); if (data.sounds) restoreSounds(data.sounds); dropUndo(); if (data.draft) { S.draft = normDraft(data.draft) || S.draft; lsSet("wt.draft", S.draft); } toast("Backup restored"); render(); }, true); });
     return;
   }
   if ("atime" in t.dataset) { if (/^\d{2}:\d{2}$/.test(t.value)) setSetting("alarmTime", t.value); return; }
   const sk = t.dataset.set || t.dataset.tset;
   if (sk && sk.endsWith(",w")) { // carry weight forward into empty later sets
-    const [b, x, s] = sk.split(",").map(Number), ex = S.draft.blocks[b].exercises[x], R = S.draft.blocks[b].rounds;
+    const d = t.dataset.tset ? PD() : S.draft; // the timer's inputs belong to the workout it runs, which may be a focus break's
+    const [b, x, s] = sk.split(",").map(Number), ex = d.blocks[b]?.exercises[x], R = d.blocks[b]?.rounds; if (!ex) return;
     if (t.value.trim()) for (let j = s + 1; j < R; j++) if (!String(ex.sets[j].w).trim()) { ex.sets[j].w = t.value.trim(); document.querySelectorAll(`[data-set="${b},${x},${j},w"],[data-tset="${b},${x},${j},w"]`).forEach(n => { n.value = ex.sets[j].w; }); }
-    saveDraftSoon(); return;
+    if (d === S.draft) saveDraftSoon(); return;
   }
   if (t.dataset.blk && t.dataset.blk.endsWith(",total")) {
     const b = o.blocks[+t.dataset.blk.split(",")[0]], T0 = parseDur(t.value);
