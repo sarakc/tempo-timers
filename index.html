@@ -1876,7 +1876,7 @@ function viewBuilder(o, opt) {
     h += `<div class="card">
       ${S.openNote || (o.notes || "").trim() ? `<label class="fld"><span>Notes</span><textarea class="in" rows="2" data-snote data-k="notes" placeholder="How did it feel?">${esc(o.notes)}</textarea></label>` : `<button class="link addnote" style="margin:0 0 6px" data-act="note-open">+ Add a note</button>`}
       <div class="acts">${!compose && planDiff(o) ? `<button class="btn" data-act="plan-quick">${updLabel(planDiff(o))}</button>` : `<button class="btn" data-act="save-tpl">Save as workout</button>`}<button class="btn ghost" data-act="clear">Clear</button></div>
-      <button class="btn primary big" data-act="finish">${IC.cs}Finish & log workout</button>
+      <button class="btn primary big" data-act="finish">${IC.cs}Finish & log</button>
     </div>`;
   }
   return h;
@@ -2011,7 +2011,7 @@ function planCard(g) {
   const len = timer && !numbered ? (ch ? `${esc(ch)} min` : fmt(totalAll(objFromPlan(t)))) : "";
   const starred = g.items.some(x => x.starred);
   const meta = [timer ? "Timer" : "Reps", esc(label), len, planGym(t) ? "Gym" : "", t.lastUsed ? "last done " + esc(fmtDate(t.lastUsed)) : "not done yet"].filter(Boolean).map(x => `<span class="nw">${x}</span>`).join(" · ");
-  const go = timer ? `<button class="btn accent pgo" data-act="start-t" data-id="${id}">${IC.ps}Start</button>` : `<button class="btn accent pgo" data-act="load-t" data-id="${id}">${IC.ps}Use</button>`;
+  const go = timer ? `<button class="btn accent pgo" data-act="start-t" data-id="${id}">${IC.ps}Start</button>` : `<button class="btn accent pgo" data-act="load-t" data-id="${id}">${IC.ps}Start</button>`;
   let h = `<div class="card plan"><div class="ptop"><button class="phd grow" data-act="px" data-id="${esc(key)}" aria-expanded="${open}"><span class="pname">${starred ? `<span class="pstar" aria-label="Favorite">★</span> ` : ""}${esc(g.name)}</span><span class="pmeta">${meta}</span></button>${go}</div>`;
   if (open) {
     const exs = blocks.map((b, i) => `<b>${LET(i)}</b> ` + esc((b.exercises || []).filter(e => !e.rest).map(exLabel).join(", "))).join(" &nbsp;·&nbsp; ");
