@@ -1412,6 +1412,12 @@ function remoteDocs(txt) {
   if (!docs || typeof docs !== "object" || Array.isArray(docs)) { const e = new Error("Couldn't read the sync file. Nothing was changed; try again."); e.code = "badread"; throw e; }
   return docs;
 }
+/* When to read the sync file, which comes whole each time (about 22 MB an hour at 600 logs when it was every 90 s).
+   It is read every 5 minutes at most, counted from the last sync or try (last, tried), and never while a timer is on
+   screen and not finished, or the bedside alarm is open (syncHeld); local changes wait until then. */
+const SYNC_EVERY = 5 * 60e3;
+const syncDue = (last, tried, now) => now - Math.max(last || 0, tried || 0) >= SYNC_EVERY;
+const syncHeld = (timer, alarmOpen) => !!(timer && !timer.done) || !!alarmOpen;
 /* @end-testable */
 
 /* ---------- sync through a private GitHub Gist ---------- */
@@ -1446,41 +1452,91 @@ const Sync = {
     await this.now();
     return !!gist;
   },
-  disconnect() { clearTimeout(this.timer); this.cfg = null; this.save(); this.state = "off"; this.err = ""; syncUI(); },
+  disconnect() { clearTimeout(this.timer); this.cfg = null; this.save(); this.state = "off"; this.err = ""; this.errCode = null; syncUI(); },
   soon(ms) { if (!this.on()) return; this.pending = true; clearTimeout(this.timer); this.timer = setTimeout(() => this.now(), ms ?? 2500); },
-  async now() {
+  /* The sync file: { f, txt }, f null when the gist has none. A deleted gist is started again from this device. */
+  async read() {
+    let g;
+    try { g = await this.gh("/gists/" + this.cfg.gistId); }
+    catch (e) { if (e.code !== 404) throw e; // the gist was deleted: start a new one from this device
+      g = await this.gh("/gists", { method: "POST", body: JSON.stringify({ description: "Tempo Timers sync data (keep this private)", public: false, files: { [GIST_FILE]: { content: this.payload({}) } } }) });
+      this.cfg.gistId = g.id; this.save(); }
+    const f = g.files && g.files[GIST_FILE];
+    if (!f) return { f: null, txt: null };
+    let txt = f.content;
+    if (f.truncated) { // GitHub cuts files over 1 MB from the API reply; the whole file is at raw_url
+      let r; try { r = await fetch(f.raw_url, { cache: "no-store" }); } catch { const e = new Error("Can't reach GitHub"); e.code = "offline"; throw e; }
+      if (!r.ok) { const e = new Error("GitHub error " + r.status); e.code = r.status; throw e; }
+      txt = await r.text(); }
+    return { f, txt };
+  },
+  /* Writes out (records, as merged) to the gist, less tombstones past TOMBSTONE_DAYS, and marks the sync done */
+  async write(out, send) {
+    const cut = Date.now() - TOMBSTONE_DAYS * 864e5;
+    for (const k in out) if (out[k].del && out[k].t < cut) delete out[k];
+    if (send) await this.gh("/gists/" + this.cfg.gistId, { method: "PATCH", body: JSON.stringify({ files: { [GIST_FILE]: { content: this.payload(out) } } }) });
+    S.db.pruneTombstones(cut);
+    this.cfg.last = Date.now(); this.save(); this.state = "ok"; this.err = ""; this.errCode = null;
+  },
+  fail(e) { this.state = e.code === "offline" ? "offline" : "error"; this.err = e.message || "Sync failed"; this.errCode = e.code ?? null; },
+  begin() { clearTimeout(this.timer); this.pending = false; this.busy = true; this.tried = Date.now(); this.state = "syncing"; syncUI(); },
+  /* Syncs now. While a timer runs it only notes that a sync is wanted (syncHeld), unless force (Sync now, connecting). */
+  async now(force) {
     if (!this.on() || !S.db) return;
+    if (!force && syncHeldNow()) { this.pending = true; clearTimeout(this.timer); return; }
     if (this.busy) { this.again = true; return; }
-    clearTimeout(this.timer); this.pending = false; this.busy = true; this.state = "syncing"; syncUI();
+    this.begin();
     try {
-      let g;
-      try { g = await this.gh("/gists/" + this.cfg.gistId); }
-      catch (e) { if (e.code !== 404) throw e; // the gist was deleted: start a new one from this device
-        g = await this.gh("/gists", { method: "POST", body: JSON.stringify({ description: "Tempo Timers sync data (keep this private)", public: false, files: { [GIST_FILE]: { content: this.payload({}) } } }) });
-        this.cfg.gistId = g.id; this.save(); }
-      const f = g.files && g.files[GIST_FILE];
-      let remote = {};
-      if (f) { let txt = f.content;
-        if (f.truncated) { // GitHub cuts files over 1 MB from the API reply; the whole file is at raw_url
-          let r; try { r = await fetch(f.raw_url, { cache: "no-store" }); } catch { const e = new Error("Can't reach GitHub"); e.code = "offline"; throw e; }
-          if (!r.ok) { const e = new Error("GitHub error " + r.status); e.code = r.status; throw e; }
-          txt = await r.text(); }
-        remote = remoteDocs(txt); } // throws on a bad read, so nothing below runs and the gist is left alone
+      const { f, txt } = await this.read();
+      const remote = f ? remoteDocs(txt) : {}; // throws on a bad read, so nothing below runs and the gist is left alone
       const { out, toLocal, remoteDirty } = mergeDocs(S.db.syncSnapshot(), remote);
       if (Object.keys(toLocal).length) S.db.applyRemote(toLocal);
-      const cut = Date.now() - TOMBSTONE_DAYS * 864e5;
-      for (const k in out) if (out[k].del && out[k].t < cut) delete out[k];
-      if (remoteDirty || !f) await this.gh("/gists/" + this.cfg.gistId, { method: "PATCH", body: JSON.stringify({ files: { [GIST_FILE]: { content: this.payload(out) } } }) });
-      S.db.pruneTombstones(cut);
-      this.cfg.last = Date.now(); this.save(); this.state = "ok"; this.err = "";
-    } catch (e) {
-      this.state = e.code === "offline" ? "offline" : "error"; this.err = e.message || "Sync failed";
-    } finally {
+      await this.write(out, remoteDirty || !f);
+    } catch (e) { this.fail(e); }
+    finally {
       this.busy = false; syncUI();
       if (this.again) { this.again = false; this.soon(500); }
     }
+  },
+  /* Replaces a sync file that can't be read with this device's records, after keeping its text on this device
+     (keepUnreadable). Other devices then merge with it as usual. If the file reads fine by now, it syncs instead.
+     Returns "replaced", "fine" or "" (nothing changed). */
+  async replace() {
+    if (!this.on() || !S.db || this.busy) return "";
+    this.begin();
+    let res = "";
+    try {
+      const { f, txt } = await this.read();
+      let fine = !f; try { if (f) { remoteDocs(txt); fine = true; } } catch {}
+      if (fine) res = "fine";
+      else { keepUnreadable(txt); await this.write(S.db.syncSnapshot(), true); res = "replaced"; }
+    } catch (e) { this.fail(e); }
+    finally { this.busy = false; syncUI(); }
+    if (res === "fine") await this.now(true);
+    return res;
   }
 };
+const syncHeldNow = () => syncHeld(T, $("#alarm").classList.contains("open"));
+/* Sync on its own: every 5 minutes while the page is in view and no timer runs (syncDue, syncHeld) */
+function syncTick() {
+  if (document.visibilityState !== "visible") return;
+  if (Sync.on() && !syncHeldNow() && syncDue(Sync.cfg.last, Sync.tried, Date.now())) Sync.now(); else syncUI();
+}
+/* Back on the page: sync if a change is waiting or the last sync is 5 minutes old */
+function syncOnShow() { if (Sync.on() && (Sync.pending || syncDue(Sync.cfg.last, Sync.tried, Date.now()))) Sync.soon(300); }
+/* A timer finished or stopped, or the bedside alarm closed: sync once, with anything that waited for it */
+function syncAfterTimer() { if (Sync.on()) Sync.soon(1500); }
+/* An unreadable sync file's text, kept on this device before it is replaced. If storage is full, it is downloaded. */
+const UNREADABLE_KEY = "tempo.sync.unreadable";
+function keepUnreadable(txt) {
+  const text = String(txt ?? "");
+  try { localStorage.setItem(UNREADABLE_KEY, JSON.stringify({ at: Date.now(), text })); return "kept"; }
+  catch { downloadText(text, `tempo-sync-old-${todayStr()}.txt`); return "downloaded"; }
+}
+function downloadText(text, name) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
 const agoTxt = t => { if (!t) return "not yet"; const s = (Date.now() - t) / 1000; return s < 45 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : fmtDate(dayOf(t)); };
 function syncInfo() {
   if (!Sync.on()) return { cls: "off", icon: "cloudOff", text: "Sync is off" };
@@ -1493,6 +1549,8 @@ function syncUI() {
   const i = syncInfo();
   document.querySelectorAll("[data-syncdot]").forEach(n => { n.classList.remove("ok", "off", "busy", "warn", "bad"); n.classList.add(i.cls); n.innerHTML = IC[i.icon]; n.title = i.text; n.setAttribute("aria-label", i.text); });
   const st = $("#sync-status"); if (st) { st.textContent = i.text; st.className = "small " + (i.cls === "bad" ? "warn" : "muted"); }
+  const fx = $("#sync-fix"); if (fx) fx.innerHTML = Sync.on() && Sync.state === "error" && Sync.errCode === "badread"
+    ? `<div class="acts" style="margin-bottom:8px"><button class="btn" data-act="sync-replace">Replace it with this device's copy</button></div>` : "";
 }
 const STARTER_LIBRARY = { categories: [
   { name: "Core", exercises: ["Ab wheel", "Bench leg raises", "Hanging leg raises", "Hanging running knee tucks", "Mountain climbers", "Plank", "Plate abs", "Plate v ups", "Swoops", "Vacuum", "Youtube core workout 6-10mins"] },
@@ -1525,7 +1583,7 @@ async function init() {
     rebuildIndex(); S.loaded.wk = true; softRender();
   });
   if (Sync.on()) Sync.now();
-  setInterval(() => { if (document.visibilityState === "visible") { if (Sync.on() && Date.now() - (Sync.cfg.last || 0) > 9e4) Sync.now(); else syncUI(); } }, 3e4);
+  setInterval(syncTick, 3e4);
   window.addEventListener("online", () => Sync.now());
   SDB.all().then(list => { S.sounds = (list || []).sort((a, b) => (a.added || 0) - (b.added || 0)).map(x => ({ id: x.id, name: x.name })); softRender(); }).catch(() => {});
   initAlarm();
@@ -2203,12 +2261,16 @@ function viewSettings() {
   const sync = Sync.on()
     ? `<div class="synchead"><span class="syncdot lg" data-syncdot></span><div class="grow"><b>Sync is on</b><div id="sync-status" class="small muted"></div></div></div>
       <p class="small muted">Connected to GitHub as <b style="color:var(--ink)">${esc(Sync.cfg.login || "you")}</b>. Custom sounds stay on each device.</p>
+      <div id="sync-fix"></div>
       <div class="acts"><button class="btn" data-act="sync-now">Sync now</button><button class="btn" data-act="sync-copy">Copy token</button><button class="btn ghost danger" data-act="sync-off">Turn off</button></div>`
     : `<div class="synchead"><span class="syncdot lg off">${IC.cloudOff}</span><div class="grow"><b>Sync is off</b><div class="small muted">Your data is only on this device</div></div></div>
       <button class="btn primary big" data-act="sync-setup">Set up sync</button>`;
+  const old = lsGet(UNREADABLE_KEY);
+  const kept = old && old.at ? `<div class="divider"></div><p class="small muted">The sync file replaced on ${esc(fmtDate(dayOf(old.at)))} is kept on this device.</p>
+      <div class="acts"><button class="btn" data-act="sync-old-get">Download it</button><button class="btn ghost danger" data-act="sync-old-del">Delete it</button></div>` : "";
   return `<div class="tday">${pageHead("Settings")}</div>
   <div class="shh">Sync & backup</div>
-  <div class="card">${sync}
+  <div class="card">${sync}${kept}
     <div class="divider"></div>
     <div class="acts"><button class="btn" data-act="backup">Download backup</button><button class="btn" data-act="restore">Restore…</button></div>
     <input type="file" id="restore-file" accept="application/json,.json" hidden>
@@ -2888,7 +2950,7 @@ function tick() {
 }
 function gotoStep(i) {
   if (i >= T.steps.length && T.focusT) { T.i = T.steps.length - 1; T.over = true; T.endAt = Date.now(); T.remaining = 0; T.paused = false; breakOverCue(); drawTimer(true); return; }
-  if (i >= T.steps.length) { finishTimer(false); return; }
+  if (i >= T.steps.length) { T.skipEnd = true; finishTimer(false); return; } // Skip on the last step
   T.i = Math.max(0, i); T.remaining = T.steps[T.i].dur * 1000; T.endAt = Date.now() + T.remaining; T.cueKey = T.i + ":" + T.steps[T.i].dur;
   if (!T.paused) cue(); saveResume(); drawTimer(true);
 }
@@ -2976,16 +3038,16 @@ function finishTimer(early, at, quiet) {
   }
   else try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch {}
   bgAudioOff(); // after the final cue has started, so a locked phone doesn't suspend audio before it plays
-  drawTimer(true);
+  drawTimer(true); syncAfterTimer();
 }
-function closeTimer() { if (T) clearInterval(T.int); T = null; wakeOff(); bgAudioOff(); try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch {} $("#timer").classList.remove("open"); syncTitle(); render(); }
+function closeTimer() { const ran = T && !T.done; if (T) clearInterval(T.int); T = null; if (ran) syncAfterTimer(); wakeOff(); bgAudioOff(); try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch {} $("#timer").classList.remove("open"); syncTitle(); render(); }
 function askExit() { if (!T || T.done) return; if (!T.paused) togglePause(); T.ask = true; drawTimer(true); }
 function resumeFromAsk() { if (!T) return; T.ask = false; if (T.paused) togglePause(); else drawTimer(true); }
 function leaveTimer() { saveResume(); closeTimer(); toast("Paused — tap Resume when you're ready."); }
 function doneDataFor(early) {
   const st = settings();
   if (T.mode === "focus") {
-    const { sec, rounds } = loggedTime(T.steps, T.spent, early, "focus", T.extra);
+    const { sec, rounds } = loggedTime(T.steps, T.spent, early || !!T.skipEnd, "focus", T.extra); // a skipped last round counts the time spent, like any skipped round
     return { mode: "focus", date: dayOf(T.doneAt), title: (T.task || "").trim() || "Focus", focusMin: int(st.focusMin, 25), rounds, roundsPlanned: T.steps[0].of, durationSec: sec, notes: "", early: !!early };
   }
   const sec = loggedTime(T.steps, T.spent, early, "med").sec;
@@ -3251,7 +3313,7 @@ function initAlarm() {
 function armAlarm() { ensureAudio(); warmSounds([settings().sAlarm]); AL = { at: nextAt(settings().alarmTime) }; lsSet("tempo.alarm", AL); wakeOn(); openBedside(); }
 function rearmIfNeeded() { if (AL && !AL.ringing && !AL.snoozed) { AL.at = nextAt(settings().alarmTime); lsSet("tempo.alarm", AL); } }
 function openBedside() { $("#alarm").className = "open night"; drawAlarm(); wakeOn(); syncTitle(); }
-function closeAlarmUI() { $("#alarm").className = ""; $("#alarm").innerHTML = ""; wakeOff(); } // "Back" keeps the lock while the alarm is armed
+function closeAlarmUI() { const was = $("#alarm").classList.contains("open"); $("#alarm").className = ""; $("#alarm").innerHTML = ""; wakeOff(); if (was) syncAfterTimer(); } // "Back" keeps the lock while the alarm is armed
 function alarmOff() { stopRing(); AL = null; lsSet("tempo.alarm", null); closeAlarmUI(); syncTitle(); render(); toast("Alarm off"); }
 function alarmTick() {
   if (!AL) return;
@@ -3610,7 +3672,12 @@ document.addEventListener("click", e => {
     case "restore": $("#restore-file").click(); break;
     case "sync-setup": openSyncSetup(); break;
     case "sync-connect": connectSync(t); break;
-    case "sync-now": Sync.now(); break;
+    case "sync-now": Sync.now(true); break;
+    case "sync-replace": confirmSheet("Replace the synced copy with this device's sessions and logs? Your other devices then take this copy at their next sync, keeping anything only they have. The file that can't be read is kept on this device first.", "Replace", async () => {
+      const r = await Sync.replace(); render();
+      toast(r === "replaced" ? "Replaced with this device's copy" : r === "fine" ? "The sync file reads fine now, so nothing was replaced" : "Nothing was replaced"); }, true); break;
+    case "sync-old-get": { const old = lsGet(UNREADABLE_KEY); if (old) downloadText(old.text || "", `tempo-sync-old-${dayOf(old.at)}.txt`); break; }
+    case "sync-old-del": confirmSheet("Delete the old sync file kept on this device?", "Delete", () => { lsSet(UNREADABLE_KEY, null); render(); }, true); break;
     case "sync-copy": navigator.clipboard.writeText(Sync.cfg.token).then(() => toast("Token copied — paste it on your other device"), () => toast("Couldn't copy")); break;
     case "sync-off": confirmSheet("Turn off sync on this device? Your data stays here and in your GitHub copy, and your other devices keep syncing.", "Turn off", () => { Sync.disconnect(); render(); }); break;
     case "deflen": S.settings = Object.assign({}, S.settings, { targetMin: +t.dataset.v }); saveSettingsSoon(); render(); break;
@@ -3727,7 +3794,7 @@ function addTags(inp) {
 document.addEventListener("keydown", e => { if (e.target.dataset && "tagin" in e.target.dataset && (e.key === "Enter" || e.key === ",")) { e.preventDefault(); addTags(e.target); } });
 document.addEventListener("change", e => { if (e.target.dataset && "tagin" in e.target.dataset) addTags(e.target); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#sheet").classList.contains("open")) closeSheet(); if (e.key === "Enter" && e.target.dataset && "teIn" in e.target.dataset) e.target.blur(); if (e.key === " " && T && !T.done && !T.ask && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); togglePause(); } });
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") Sync.soon(300); else if (Sync.pending) Sync.now();
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncOnShow(); else if (Sync.pending) Sync.now();
   if (document.visibilityState === "visible" && AL) wakeOn();
   if (!T || T.done) return; if (document.visibilityState === "visible") { wakeOn(); tick(); } else saveResume(); });
 

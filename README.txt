@@ -57,7 +57,12 @@ YOUR DATA AND SYNC
        no expiration). Save it in your password manager.
     2. Paste it into Tempo Timers on each device. Devices merge record by record (each logged
        session, saved workout, exercise, the library, settings), and the newest change wins.
-  It syncs on open, a few seconds after each change, and when you come back to the app.
+  It syncs on open, a few seconds after each change, every 5 minutes while the app is open,
+  and when you come back to it after 5 minutes or more. While a timer runs or the bedside
+  alarm is open it waits, and syncs once when that ends.
+  If the gist's file can't be read, Settings offers "Replace it with this device's copy": the
+  old file is kept on the device (Settings shows it, to download or delete), and the other
+  devices merge with the new copy as usual.
   The token is stored only on the device. "Turn off" stops syncing but keeps your data.
   Custom sound files are not synced. "Download backup" saves a file that includes them.
 
