@@ -286,6 +286,10 @@ table.pt td:first-child{white-space:nowrap;color:var(--muted)}
 .tt{display:flex;align-items:center;gap:8px;padding:12px 14px}
 .tt .tb{border:0;background:color-mix(in srgb,currentColor 12%,transparent);color:inherit;display:grid;place-items:center;border-radius:10px;height:44px;min-width:44px;padding:0 10px;font-weight:700}
 .tt .tm{flex:1;font-size:14.5px;opacity:.9;text-align:center}
+#timer .tm .orow{--track:color-mix(in srgb,var(--pfg) 42%,var(--pbg));--accent:var(--pfg);justify-content:center;min-height:44px;padding:0;color:inherit;font-size:inherit}
+#timer .tm .orow .grow{flex:0 1 auto}
+#timer .tm .orow input::before{background:var(--pfg)}
+#timer .tm .orow input:checked::before{background:var(--pbg)}
 .tprog{height:4px;background:color-mix(in srgb,currentColor 18%,transparent);margin:0 14px;border-radius:2px;overflow:hidden}
 .tprog i{display:block;height:100%;background:currentColor;width:0}
 .tbody{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px 18px;text-align:center;gap:6px;overflow:auto}
@@ -386,17 +390,21 @@ nav.bnav button:active svg{transform:scale(.88)}
 .modebar{display:flex;gap:2px;background:var(--bg2);border-radius:14px;padding:3px;margin:0 0 4px}
 .modebar button{flex:1;border:0;background:none;border-radius:11px;padding:10px 0;font-size:15px;font-weight:600;color:var(--muted);min-width:0}
 .modebar button:active{transform:none}
-.wstyle{display:flex;justify-content:center;gap:4px;margin:10px 0 2px}
+.wbar{display:flex;align-items:center;gap:2px;margin:10px 0 4px}
+.wbar>.tlink{flex:1 1 0}
+.wbar>.tlink:last-child{min-width:max-content}
+.wstyle{display:flex;justify-content:center;gap:4px}
 .wstyle button{border:0;background:none;color:var(--muted);font-size:14.5px;font-weight:600;padding:6px 12px;min-height:44px;border-radius:999px}
+.wbar .wstyle{gap:2px}
+.wbar .wstyle button{padding:6px 8px}
 .wstyle button.on{color:var(--ink);background:var(--card);box-shadow:inset 0 0 0 1px var(--line)}
 /* Under the timer's type: the saved workouts (Workout only) and History, as shapes: this week's days, a day with a session filled. */
-.tlinks{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin:2px 0 4px}
-.tlinks.solo{justify-content:flex-end;margin:-2px 0 -10px}
-.tlinks button{display:inline-flex;align-items:center;min-width:44px;min-height:44px;border:0;background:none;padding:0;color:var(--muted)}
-.tlinks button:last-child{justify-content:flex-end}
-.tlinks button:hover{color:var(--ink)}
-.wk7{display:inline-flex;gap:4px}
-.wk7 i{width:8px;height:8px;border-radius:2px;background:var(--line)}
+.tlinks{display:flex;align-items:center;justify-content:flex-end;min-height:44px;margin:-2px 0 -10px}
+.tlink{display:inline-flex;align-items:center;min-width:44px;min-height:44px;border:0;background:none;padding:0;color:var(--muted)}
+.tlinks .tlink,.wbar>.tlink:last-child{justify-content:flex-end}
+.tlink:hover{color:var(--ink)}
+.wk7{display:inline-flex;gap:3px}
+.wk7 i{width:7px;height:7px;border-radius:2px;background:var(--line)}
 .wk7 i.on{background:var(--ink)}
 .wk7 i.now{outline:1.5px solid var(--ink);outline-offset:1.5px}
 .modebar button.on{background:var(--mc);color:var(--mc-ink)}
@@ -1967,16 +1975,18 @@ function todayHead() {
   const wk = S.mode === "workout", reps = S.draft.mode === "reps";
   return pageHead("Today", esc(fmtDate(todayStr(), true))) +
     `<div class="modebar" role="group" aria-label="Timer type">${MODES.map(m => `<button data-act="setmode" data-m="${m.id}" class="mode-${m.id} ${S.mode === m.id ? "on" : ""}"><i class="msq" aria-hidden="true"></i>${m.label}</button>`).join("")}</div>
-    ${wk ? `<div class="wstyle" role="group" aria-label="Workout style"><button data-act="mode" data-m="timer" class="${reps ? "" : "on"}">Timed circuit</button><button data-act="mode" data-m="reps" class="${reps ? "on" : ""}">Sets & reps</button></div>` : ""}${todayLinks()}`;
+    ${wk ? `<div class="wbar">${workoutsLink()}<div class="wstyle" role="group" aria-label="Workout style"><button data-act="mode" data-m="timer" class="${reps ? "" : "on"}">Timed circuit</button><button data-act="mode" data-m="reps" class="${reps ? "on" : ""}">Sets & reps</button></div>${historyLink()}</div>` : todayLinks()}`;
 }
 /* The ways on from a timer, as shapes: the saved workouts (Workout only), and History as this week's days, a day with a
-   session of this timer filled and today ringed. History opens on this timer's sessions. An alarm isn't logged, so it has neither. */
-function todayLinks() {
-  if (S.mode === "alarm") return "";
-  const k = S.mode, today = todayStr(), wc = weekChart(S.workouts, today, k), wk = k === "workout";
+   session of this timer filled and today ringed. History opens on this timer's sessions. An alarm isn't logged, so it has neither.
+   On Workout both sit either side of the workout style; on the others History sits alone at the right. */
+const workoutsLink = () => `<button class="tlink" data-act="tab" data-tab="plans" aria-label="Workouts" title="Workouts">${IC.stack}</button>`;
+function historyLink() {
+  const k = S.mode, today = todayStr(), wc = weekChart(S.workouts, today, k);
   const days = wc.days.map(d => `<i class="${d.sec[k] || d.untimed[k] ? "on" : ""}${d.date === today ? " now" : ""}"></i>`).join("");
-  return `<div class="tlinks${wk ? "" : " solo"}">${wk ? `<button data-act="tab" data-tab="plans" aria-label="Workouts" title="Workouts">${IC.stack}</button>` : ""}<button data-act="hist-mode" aria-label="History" title="History"><span class="wk7">${days}</span></button></div>`;
+  return `<button class="tlink" data-act="hist-mode" aria-label="History" title="History"><span class="wk7">${days}</span></button>`;
 }
+const todayLinks = () => S.mode === "alarm" ? "" : `<div class="tlinks">${historyLink()}</div>`;
 function viewTodayAny() {
   if (S.mode === "focus") return viewFocus();
   if (S.mode === "meditate") return viewMeditate();
@@ -1989,15 +1999,19 @@ const mPills = (k, vals, cur, lab) => `<div class="pills">${vals.map(v => `<butt
 const cycRow = (label, k, short) => { const v = settings()[k], l = CLABEL[k](v); return `<button class="orow" data-act="mcycle" data-k="${k}"><span class="grow">${label}</span><span class="ov">${esc(short ? l.split(" · ")[0] : l)}</span><span class="chev">${IC.chev}</span></button>`; };
 const stepRow = (label, k, unit) => { const v = settings()[k]; return `<div class="orow"><span class="grow">${label}</span><div class="stepper"><button data-act="mstep" data-k="${k}" data-d="-1" aria-label="Less ${label}">−</button><span>${esc(v)}${unit ? " " + unit : ""}</span><button data-act="mstep" data-k="${k}" data-d="1" aria-label="More ${label}">+</button></div></div>`; };
 const sndRow = (label, mode, k) => `<button class="orow" data-act="${mode ? "snd-mode" : "snd-ev"}" data-m="${mode || ""}" data-k="${k}"><span class="grow">${label}</span><span class="ov">${esc(soundName(settings()[k]))}${mode ? " …" : ""}</span><span class="chev">${IC.chev}</span></button>`;
-const togRow = (label, k) => `<label class="orow"><span class="grow">${label}</span><input type="checkbox" data-setting="${k}" ${settings()[k] ? "checked" : ""}></label>`;
+const togRow = (label, k, checked = settings()[k]) => `<label class="orow"><span class="grow">${label}</span><input type="checkbox" data-setting="${k}" ${checked ? "checked" : ""}></label>`;
+const autoBreaksRow = (checked, label = "Start breaks automatically") => togRow(label, "autoBreaks", checked);
 /* @testable */
+function setFocusAutoBreaks(steps, enabled) {
+  steps.forEach(step => { step.wait = !enabled; });
+}
 function focusSteps(st) {
   st = st || settings(); const steps = [], R = int(st.focusRounds, 4);
   for (let i = 0; i < R; i++) {
     steps.push({ k: "work", kind: "focus", dur: int(st.focusMin, 25) * 60, label: "Focus", round: i + 1, of: R });
     if (i < R - 1) { const long = (i + 1) % int(st.longEvery, 4) === 0; steps.push({ k: "rest", kind: "break", long, dur: int(long ? st.longBreak : st.shortBreak, 5) * 60, label: long ? "Long break" : "Break", round: i + 1, of: R }); }
   }
-  if (!st.autoBreaks) steps.forEach(x => { x.wait = true; }); // each block counts on when it ends (spec 2026-12-07-focus-overtime)
+  setFocusAutoBreaks(steps, st.autoBreaks);
   return steps;
 }
 function medSteps(st) {
@@ -2013,7 +2027,7 @@ function viewFocus() {
   let h = `<div class="tday mode-focus">${todayHead()}${bigNumRow("focusMin", st.focusMin, "minutes of focus")}${mPills("focusMin", [15, 25, 45, 50], st.focusMin)}
     <div class="cyc" aria-hidden="true">${steps.map(x => `<i class="${x.kind === "break" ? "b" : ""}" style="flex:${x.dur} 1 0"></i>`).join("")}</div>
     <div class="cycmeta"><span>${esc(st.focusRounds)} round${st.focusRounds > 1 ? "s" : ""} of focus</span><span>${hm(tot)} with breaks</span></div>
-    <div class="card ocard">${stepRow("Break", "shortBreak", "min")}${stepRow("Long break", "longBreak", "min")}${cycRow("Long break comes", "longEvery")}${stepRow("Rounds", "focusRounds")}${togRow("Start breaks automatically", "autoBreaks")}${sndRow("Sounds", "focus", "sFocusStart")}</div>
+    <div class="card ocard">${stepRow("Break", "shortBreak", "min")}${stepRow("Long break", "longBreak", "min")}${cycRow("Long break comes", "longEvery")}${stepRow("Rounds", "focusRounds")}${autoBreaksRow()}${sndRow("Sounds", "focus", "sFocusStart")}</div>
     <label class="fld" style="margin-top:14px"><span>Working on</span><input class="in" data-stext="focusTask" data-k="focusTask" value="${esc(st.focusTask)}"></label>
     <button class="bigstart" data-act="start-focus" style="margin-top:6px">${IC.play}<span class="grow" style="text-align:left">Start focus</span><span class="num">${fmt(int(st.focusMin, 25) * 60)}</span></button></div>`;
   return h;
@@ -3084,7 +3098,7 @@ function drawOther(full) {
     return;
   }
   el.className = "open " + (med ? "med" : T.done ? "done" : st.kind === "focus" ? "fwork" : "rest");
-  const top = `<div class="tt"><button class="tb" data-act="t-x" aria-label="${T.done ? "Close" : "Pause"}">${IC.close}</button><div class="tm"></div><button class="tb" data-act="t-mute" aria-label="${S.muted ? "Sound off" : "Sound on"}">${S.muted ? IC.mute : IC.sound}</button></div>`;
+  const top = `<div class="tt"><button class="tb" data-act="t-x" aria-label="${T.done ? "Close" : "Pause"}">${IC.close}</button><div class="tm">${!med && !T.done ? autoBreaksRow(!st.wait, "Auto breaks") : ""}</div><button class="tb" data-act="t-mute" aria-label="${S.muted ? "Sound off" : "Sound on"}">${S.muted ? IC.mute : IC.sound}</button></div>`;
   let body;
   if (T.done) body = `<div class="tbody top">${doneOther()}</div>`;
   else if (T.ask) body = `<div class="tbody"><div class="phase">Paused</div><div class="tname" style="margin-top:10px">${med ? "Take your time" : "Taking a pause"}</div><div class="tmeta">${fmt(left)} to go</div>
@@ -3729,7 +3743,18 @@ document.addEventListener("input", e => {
   if (t.dataset.blk) { const [b, f] = t.dataset.blk.split(","); if (f === "total") return; o.blocks[+b][f] = t.value.replace(/[^0-9]/g, ""); touch(o); updTimerUI(); return; }
   if ("wtstep" in t.dataset) { const v = num(t.value); S.wtTxt = t.value; S.settings = Object.assign({}, S.settings, { wtStep: v > 0 ? v : null }); saveSettingsSoon(); return; }
   if ("voice" in t.dataset) { S.voice = t.checked; lsSet("wt.voice", S.voice); if (S.voice) say("Voice on"); else try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch {} render(); return; }
-  if (t.dataset.setting) { const k = t.dataset.setting; S.settings = Object.assign({}, S.settings, { [k]: t.type === "checkbox" ? t.checked : Math.max(k === "rounds" ? 1 : 0, (k === "targetMin" ? num(t.value) : int(t.value, DEF[k])) ?? DEF[k]) }); saveSettingsSoon(); if (t.type === "checkbox") { if (k.startsWith("alarm")) rearmIfNeeded(); render(); } return; }
+  if (t.dataset.setting) {
+    const k = t.dataset.setting;
+    if (t.type === "checkbox") {
+      if (k === "autoBreaks" && T?.mode === "focus" && !T.done) setFocusAutoBreaks(T.steps, t.checked);
+      setSetting(k, t.checked);
+    } else {
+      const value = (k === "targetMin" ? num(t.value) : int(t.value, DEF[k])) ?? DEF[k];
+      S.settings = Object.assign({}, S.settings, { [k]: Math.max(k === "rounds" ? 1 : 0, value) });
+      saveSettingsSoon();
+    }
+    return;
+  }
 });
 document.addEventListener("change", e => {
   const t = e.target, o = cur();
