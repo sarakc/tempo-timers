@@ -325,10 +325,6 @@ table.pt td:first-child{white-space:nowrap;color:var(--muted)}
 .bsum b{color:var(--ink);font-family:"Space Grotesk",system-ui,sans-serif}
 .fillrow{display:flex;gap:10px;align-items:center;margin:0 0 12px}
 .fillrow .btn{flex:none}
-.quick{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 0 12px;align-items:center;padding:1px}
-.quick .ql{font-size:13px;font-weight:700;color:var(--muted);flex:none;text-transform:uppercase;letter-spacing:.06em;margin-right:2px}
-.quick button{flex:none;border:0;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);border-radius:999px;padding:8px 14px;font-size:15px;font-weight:600;color:var(--ink)}
-.quick button.on{background:var(--ink);color:var(--bg);box-shadow:none}
 .clens{display:flex;gap:5px;flex-wrap:wrap;margin:0 0 10px}
 .clens button{border:0;background:var(--bg2);border-radius:9px;padding:6px 10px;font-size:14.5px;font-weight:700;font-family:"Space Grotesk",system-ui,sans-serif;color:var(--muted)}
 .clens button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -393,6 +389,16 @@ nav.bnav button:active svg{transform:scale(.88)}
 .wstyle{display:flex;justify-content:center;gap:4px;margin:10px 0 2px}
 .wstyle button{border:0;background:none;color:var(--muted);font-size:14.5px;font-weight:600;padding:6px 12px;min-height:44px;border-radius:999px}
 .wstyle button.on{color:var(--ink);background:var(--card);box-shadow:inset 0 0 0 1px var(--line)}
+/* Under the timer's type: the saved workouts (Workout only) and History, as shapes: this week's days, a day with a session filled. */
+.tlinks{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin:2px 0 4px}
+.tlinks.solo{justify-content:flex-end;margin:-2px 0 -10px}
+.tlinks button{display:inline-flex;align-items:center;min-width:44px;min-height:44px;border:0;background:none;padding:0;color:var(--muted)}
+.tlinks button:last-child{justify-content:flex-end}
+.tlinks button:hover{color:var(--ink)}
+.wk7{display:inline-flex;gap:4px}
+.wk7 i{width:8px;height:8px;border-radius:2px;background:var(--line)}
+.wk7 i.on{background:var(--ink)}
+.wk7 i.now{outline:1.5px solid var(--ink);outline-offset:1.5px}
 .modebar button.on{background:var(--mc);color:var(--mc-ink)}
 .bignum{font-family:"Space Grotesk",system-ui,sans-serif;font-weight:700;font-size:117px;line-height:1;letter-spacing:-.04em;text-align:center;min-width:1.4ch;font-variant-numeric:tabular-nums}
 .bignum.time{font-size:103.5px;min-width:3.4ch}
@@ -632,6 +638,8 @@ const IC = {
   cloudOk: svgI('<path d="M7 18.5a4.5 4.5 0 0 1-.9-8.9 6 6 0 0 1 11.6 1.4A3.75 3.75 0 0 1 17.25 18.5z"/><path d="M9.5 13.8l1.8 1.8 3.4-3.4"/>', 18),
   cloudSync: svgI('<path d="M7 18.5a4.5 4.5 0 0 1-.9-8.9 6 6 0 0 1 11.6 1.4A3.75 3.75 0 0 1 17.25 18.5z"/>', 18),
   lock: svgI('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/>', 16),
+  // The saved workouts: a stack of cards, in thin lines with square ends.
+  stack: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3.5" y="8.5" width="12" height="12"/><path d="M8.5 5.5h10v10"/><path d="M11.5 2.5h9.5v9.5"/></svg>`,
   cloudOff: svgI('<path d="M7 18.5a4.5 4.5 0 0 1-.9-8.9 6 6 0 0 1 11.6 1.4A3.75 3.75 0 0 1 17.25 18.5z"/><path d="M4 4l16 16"/>', 18)
 };
 const DEF = { unit: "lb", rounds: 3, work: 45, restEx: 15, restRound: 60, restBlock: 90, ready: 10, restsOn: true, targetMin: 30, balance: "even", autoFit: true, cues: true, count321: false, bgAudio: false, wtStep: null,
@@ -1611,16 +1619,6 @@ function render() {
   if (k) { const n = document.querySelector(`[data-k="${CSS.escape(k)}"]`); if (n) { n.focus({ preventScroll: true }); try { if (ss != null) n.setSelectionRange(ss, se); } catch {} } }
   renderRest(); renderBar(); syncUI(); tlSync();
 }
-function srcOptions() {
-  const tpls = S.templates, tags = tagList(tpls), star = tpls.filter(t => t.starred), first = t => (tagsOf(t)[0] || "").toLowerCase();
-  let h = `<option value="">Load a saved workout…</option>`;
-  if (star.length) h += `<optgroup label="★ Favorites">${star.map(t => `<option value="t:${esc(t.id)}">${esc(t.name)}</option>`).join("")}</optgroup>`;
-  for (const f of tags) h += `<optgroup label="${esc(f)}">${tpls.filter(t => first(t) === f.toLowerCase()).map(t => `<option value="t:${esc(t.id)}">${esc(t.name)}</option>`).join("")}</optgroup>`;
-  const loose = tpls.filter(t => !first(t));
-  if (loose.length) h += `<optgroup label="Other workouts">${loose.map(t => `<option value="t:${esc(t.id)}">${esc(t.name)}</option>`).join("")}</optgroup>`;
-  h += `<optgroup label="Start fresh"><option value="blank">Blank workout</option>${S.workouts.length ? `<option value="last">Repeat last workout (${esc(fmtDate(S.workouts[0].date))}${S.workouts[0].title ? " · " + esc(S.workouts[0].title) : ""})</option>` : ""}</optgroup>`;
-  return h;
-}
 const sx = v => v >= 90 ? fmt(v) : v + "s";
 const fitTol = tgt => Math.min(30, Math.max(10, Math.round(tgt * 0.03)));
 const tgtSec = o => Math.round((num(o.targetMin) || DEF.targetMin) * 60);
@@ -1809,11 +1807,6 @@ function lenChips(o) {
   if (custom) h += `<div class="target"><input class="in" inputmode="decimal" data-bind="targetMin" data-k="targetMin" value="${esc(o.targetMin)}" aria-label="Minutes"><span class="muted" style="font-weight:500">minutes total</span></div>`;
   return h;
 }
-function quickList() {
-  let items = S.templates.filter(t => t.starred), label = "★";
-  if (!items.length) { items = S.templates.filter(t => t.lastUsed).sort((a, b) => String(b.lastUsed).localeCompare(String(a.lastUsed))).slice(0, 4); label = "Recent"; }
-  return { items, label };
-}
 
 const SEG_NAME = { warmup: "Warm-up", cooldown: "Cool-down" };
 function segCard(o, which) {
@@ -1838,16 +1831,14 @@ function viewBuilder(o, opt) {
       <div class="seg"><button data-act="mode" data-m="reps" class="${!timer ? "on" : ""}">Reps mode</button><button data-act="mode" data-m="timer" class="${timer ? "on" : ""}">Timer mode</button></div>
     </div>`;
   } else {
-    const base = o.planId ? tplById(o.planId) : null, q = quickList();
+    const base = o.planId ? tplById(o.planId) : null;
     if (compose) h += `<div class="editbar"><button class="btn sm" data-act="tab" data-tab="today">← Done</button></div>`;
-    if (q.items.length && !compose) h += `<div class="quick"><span class="ql">${q.label}</span>${q.items.map(t => `<button data-act="quick" data-id="${esc(t.id)}" class="${o.planId === t.id ? "on" : ""}">${esc(t.name)}</button>`).join("")}</div>`;
     h += `<div class="card">${compose ? `<div class="ttl">Edit today's workout</div>` : ""}
       <div class="row2 namerow">
         <input class="in grow" data-bind="title" data-k="title" placeholder="Workout name" aria-label="Workout name" value="${esc(o.title)}">
         <input class="in datein" type="date" data-bind="date" data-k="date" value="${esc(draftDay(o))}" aria-label="Date">
       </div>
       ${base ? `<div class="based">From <b style="color:var(--ink)">${esc(base.name)}</b><button class="link" data-act="edit-t" data-id="${esc(base.id)}">Edit saved workout</button></div>${planNote(base)}` : ""}
-      <select class="in" data-change="src" aria-label="Start from">${srcOptions()}</select>
     </div>`;
   }
   if (timer) {
@@ -1941,12 +1932,11 @@ function viewBuilder(o, opt) {
 }
 
 function viewToday() {
-  const o = S.draft, fit = !!o.autoFit, tm = num(o.targetMin) || DEF.targetMin, q = quickList();
+  const o = S.draft, fit = !!o.autoFit, tm = num(o.targetMin) || DEF.targetMin;
   const named = o.blocks.map((b, bi) => ({ b, bi, names: namedEx(b).map(exTitle) })).filter(x => x.names.length);
   const nEx = named.reduce((a, x) => a + x.names.length, 0), rs = [...new Set(named.map(x => x.b.rounds))];
   const tot = totalAll(o), r = resumeOK(o);
   let h = `<div class="tday mode-workout">${todayHead()}`;
-  if (q.items.length) h += `<div class="quick"><span class="ql">${q.label}</span>${q.items.map(t => `<button data-act="quick" data-id="${esc(t.id)}" class="${o.planId === t.id ? "on" : ""}">${esc(t.name)}</button>`).join("")}</div>`;
   // The length is typed or picked from the chips. What it works out to (seconds per exercise, the rests) waits
   // behind the unit line; a workout that doesn't fit shows it at once, with its fixes.
   const sum = nEx ? fitSummary(o) : "", fitOpen = !!sum && (S.fitOpen || sum.includes('class="warn"')), unit = fit ? "minutes" : "minutes · times set by hand";
@@ -1972,12 +1962,20 @@ function viewToday() {
 
 const syncDot = () => Sync.on() ? `<button class="syncdot" data-syncdot data-act="tab" data-tab="settings"></button>` : "";
 const pageHead = (title, eyebrow, right) => `<div class="phead"><div class="grow">${eyebrow ? `<div class="eyebrow">${eyebrow}</div>` : ""}<h1 class="ptitle">${title}</h1></div>${right || ""}${syncDot()}</div>`;
-/* The head says Today whatever is loaded: a loaded workout's name is in its chip, its field and its "From" line. */
+/* The head says Today whatever is loaded: a loaded workout's name is in its field and its "From" line. */
 function todayHead() {
   const wk = S.mode === "workout", reps = S.draft.mode === "reps";
   return pageHead("Today", esc(fmtDate(todayStr(), true))) +
     `<div class="modebar" role="group" aria-label="Timer type">${MODES.map(m => `<button data-act="setmode" data-m="${m.id}" class="mode-${m.id} ${S.mode === m.id ? "on" : ""}"><i class="msq" aria-hidden="true"></i>${m.label}</button>`).join("")}</div>
-    ${wk ? `<div class="wstyle" role="group" aria-label="Workout style"><button data-act="mode" data-m="timer" class="${reps ? "" : "on"}">Timed circuit</button><button data-act="mode" data-m="reps" class="${reps ? "on" : ""}">Sets & reps</button></div>` : ""}`;
+    ${wk ? `<div class="wstyle" role="group" aria-label="Workout style"><button data-act="mode" data-m="timer" class="${reps ? "" : "on"}">Timed circuit</button><button data-act="mode" data-m="reps" class="${reps ? "on" : ""}">Sets & reps</button></div>` : ""}${todayLinks()}`;
+}
+/* The ways on from a timer, as shapes: the saved workouts (Workout only), and History as this week's days, a day with a
+   session of this timer filled and today ringed. History opens on this timer's sessions. An alarm isn't logged, so it has neither. */
+function todayLinks() {
+  if (S.mode === "alarm") return "";
+  const k = S.mode, today = todayStr(), wc = weekChart(S.workouts, today, k), wk = k === "workout";
+  const days = wc.days.map(d => `<i class="${d.sec[k] || d.untimed[k] ? "on" : ""}${d.date === today ? " now" : ""}"></i>`).join("");
+  return `<div class="tlinks${wk ? "" : " solo"}">${wk ? `<button data-act="tab" data-tab="plans" aria-label="Workouts" title="Workouts">${IC.stack}</button>` : ""}<button data-act="hist-mode" aria-label="History" title="History"><span class="wk7">${days}</span></button></div>`;
 }
 function viewTodayAny() {
   if (S.mode === "focus") return viewFocus();
@@ -1988,7 +1986,7 @@ function viewTodayAny() {
 }
 const bigNumRow = (k, val, label, cls) => `<div class="lenbig"><button class="rb" data-act="mstep" data-k="${k}" data-d="-1" aria-label="Less">${IC.minus}</button><div class="bignum ${cls || ""}">${esc(val)}</div><button class="rb" data-act="mstep" data-k="${k}" data-d="1" aria-label="More">${IC.plus}</button></div>${label ? `<div class="lenunit">${label}</div>` : ""}`;
 const mPills = (k, vals, cur, lab) => `<div class="pills">${vals.map(v => `<button data-act="mset" data-k="${k}" data-v="${esc(v)}" class="${String(cur) === String(v) ? "on" : ""}">${esc(lab ? lab(v) : v)}</button>`).join("")}</div>`;
-const cycRow = (label, k) => { const v = settings()[k]; return `<button class="orow" data-act="mcycle" data-k="${k}"><span class="grow">${label}</span><span class="ov">${esc(CLABEL[k](v))}</span><span class="chev">${IC.chev}</span></button>`; };
+const cycRow = (label, k, short) => { const v = settings()[k], l = CLABEL[k](v); return `<button class="orow" data-act="mcycle" data-k="${k}"><span class="grow">${label}</span><span class="ov">${esc(short ? l.split(" · ")[0] : l)}</span><span class="chev">${IC.chev}</span></button>`; };
 const stepRow = (label, k, unit) => { const v = settings()[k]; return `<div class="orow"><span class="grow">${label}</span><div class="stepper"><button data-act="mstep" data-k="${k}" data-d="-1" aria-label="Less ${label}">−</button><span>${esc(v)}${unit ? " " + unit : ""}</span><button data-act="mstep" data-k="${k}" data-d="1" aria-label="More ${label}">+</button></div></div>`; };
 const sndRow = (label, mode, k) => `<button class="orow" data-act="${mode ? "snd-mode" : "snd-ev"}" data-m="${mode || ""}" data-k="${k}"><span class="grow">${label}</span><span class="ov">${esc(soundName(settings()[k]))}${mode ? " …" : ""}</span><span class="chev">${IC.chev}</span></button>`;
 const togRow = (label, k) => `<label class="orow"><span class="grow">${label}</span><input type="checkbox" data-setting="${k}" ${settings()[k] ? "checked" : ""}></label>`;
@@ -2023,7 +2021,7 @@ function viewFocus() {
 function viewMeditate() {
   const st = settings();
   return `<div class="tday mode-meditate">${todayHead()}${bigNumRow("medMin", st.medMin, "minutes")}${mPills("medMin", [3, 5, 10, 15, 20, 30], st.medMin)}
-    <div class="card ocard">${cycRow("Breathing guide", "medGuide")}${sndRow("Bells", "meditate", "sMedStart")}${cycRow("Interval bell", "medInterval")}${cycRow("Settle in", "medSettle")}</div>
+    <div class="card ocard">${cycRow("Breathing", "medGuide", true)}${sndRow("Bells", "meditate", "sMedStart")}${cycRow("Interval bell", "medInterval")}${cycRow("Settle in", "medSettle")}</div>
     <button class="bigstart" data-act="start-med">${IC.play}<span class="grow" style="text-align:left">Begin</span><span class="num">${fmt((num(st.medMin) || 10) * 60)}</span></button></div>`;
 }
 
@@ -3447,11 +3445,6 @@ function openStart() {
   const tp = s.w && tplById(s.w); // an unknown id leaves the workout setup as it is
   if (tp && !(S.draft.planId === tp.id && draftHasData(S.draft))) useOnToday(dayFrom(tp), `Loaded “${tp.name}”`);
 }
-function loadSource(v) {
-  if (v === "blank") return useOnToday(blankDraft(S.draft.mode));
-  if (v === "last" && S.workouts[0]) return useOnToday(draftFrom(S.workouts[0], S.workouts[0].title));
-  if (v.startsWith("t:")) { const t = tplById(v.slice(2)); if (t) useOnToday(dayFrom(t)); }
-}
 async function logSession(d) {
   const doc = Object.assign({}, d, { notes: (d.notes || "").trim(), createdAt: Date.now() }); delete doc.early;
   try { await S.db.collection("workouts").add(doc); } catch (e) { handleErr(e); return false; }
@@ -3526,6 +3519,7 @@ document.addEventListener("click", e => {
     case "al-up": wakeUp(); break;
     case "al-bright": $("#alarm").classList.add("bright"); clearTimeout(brightT); brightT = setTimeout(() => $("#alarm").classList.remove("bright"), 6000); break;
     case "compose": S.tab = "compose"; window.scrollTo(0, 0); render(); break;
+    case "hist-mode": S.hf = S.mode; S.tab = "history"; window.scrollTo(0, 0); render(); break;
     case "shuffle": shuffleDay(); break;
     case "blank": useOnToday(blankDraft(S.draft.mode), "Fresh start"); break;
     case "fit-open": S.fitOpen = !S.fitOpen; render(); break;
@@ -3580,7 +3574,6 @@ document.addEventListener("click", e => {
     case "fit-len": o.targetMin = t.dataset.v; S.lenCustom = !LENS.includes(+t.dataset.v); touch(o); render(); break;
     case "fit-rounds": { const R = +t.dataset.v; o.blocks.forEach(b => { b.rounds = Math.min(b.rounds, R); }); normDraft(o); touch(o); render(); toast(`Now ${R} round${R > 1 ? "s" : ""} per superset`); break; }
     case "adv": S.adv = !S.adv; render(); break;
-    case "quick": loadSource("t:" + id); break;
     case "close-sheet": closeSheet(); break;
     case "sheet-ok": { const fn = sheetCtx?.ok; closeSheet(); fn && fn(); break; }
     case "save-tpl": openSavePlan(S.draft); break;
@@ -3740,7 +3733,6 @@ document.addEventListener("input", e => {
 });
 document.addEventListener("change", e => {
   const t = e.target, o = cur();
-  if (t.dataset.change === "src") { const v = t.value; t.value = ""; if (v) loadSource(v); return; }
   if ("teIn" in t.dataset) { const v = parseSecs(t.value); if (v != null && sheetCtx?.te) teDone(o, teApply(o, S.te, v)); else { t.value = ""; const p = $("#te-prev"); if (p && S.te) p.innerHTML = tePreview(S.te); } return; }
   if (t.dataset.change === "prog") { S.progEx = t.value; render(); return; }
   if (t.dataset.xset && S.xs) { setExInfo(S.xs.name, { [t.dataset.xset]: t.checked }); render(); return; }
