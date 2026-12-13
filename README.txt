@@ -30,7 +30,7 @@ SOUNDS
 EXERCISES AND IMPORTS
   Workouts > Exercises is the exercise library. Tap an exercise to set its category, "Each side",
   "Gym only", its own seconds and a cue; they come along whenever it is picked into a workout.
-  A workout with a gym-only exercise says Gym on its card, and the Home filter leaves it out.
+  A workout with a gym-only exercise says Gym on its row, and the Home filter leaves it out.
   Fill for me can stay at Home (no gym-only exercises) or go to the Gym.
   In a saved workout, "Any <category>" leaves a line open: it is filled each time the workout is
   loaded, and Shuffle on Today picks again.
